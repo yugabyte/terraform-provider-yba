@@ -652,6 +652,7 @@ func getClusterByType(clusters []client.Cluster, clusterType string) (client.Clu
 func resourceUniverseDiff() schema.CustomizeDiffFunc {
 	return customdiff.All(
 		validateEncryptionAtRestDiff,
+		validateReadReplicaMatchesPrimary,
 		customdiff.ValidateValue("clusters", func(ctx context.Context, value,
 			meta interface{}) error {
 			// Exactly one PRIMARY cluster and at most one ASYNC cluster are allowed.
@@ -687,13 +688,16 @@ func resourceUniverseDiff() schema.CustomizeDiffFunc {
 		customdiff.ValidateChange(
 			"clusters",
 			func(ctx context.Context, old, new, m interface{}) error {
-				// if not a new universe, prevent adding read replicas
-				newClusterSet := buildClusters(new.([]interface{}))
-				if len(old.([]interface{})) != 0 {
-					oldClusterSet := buildClusters(old.([]interface{}))
-					if len(oldClusterSet) < len(newClusterSet) {
-						return errors.New("Cannot add Read Replica to existing universe")
-					}
+				// Update pairs each cluster block with YBA's cluster at the
+				// same index, and YBA lists the primary first. A read replica
+				// added to an existing universe therefore goes after PRIMARY.
+				oldList, newList := old.([]interface{}), new.([]interface{})
+				if len(oldList) == 0 || len(newList) <= len(oldList) {
+					return nil
+				}
+				if buildClusters(newList)[0].ClusterType != "PRIMARY" {
+					return errors.New("to add a read replica to an existing universe, " +
+						"put the ASYNC clusters block after the PRIMARY clusters block")
 				}
 				return nil
 			},
@@ -2559,8 +2563,11 @@ func resourceUniverseDiff() schema.CustomizeDiffFunc {
 			},
 		),
 
-		// aws_arn_string changes require a full node replacement in AWS.
-		// Remove this block when aws_arn_string update (or force-replace) is implemented.
+		// YBA replaces every node of a universe whose aws_arn_string changes
+		// (PlacementInfoUtil.shouldReplaceNode), although EC2 can change the
+		// instance profile in place. Keep the change out until YBA does that
+		// (PLAT-24238). A read replica added in this apply has no old cluster,
+		// so it can set its own aws_arn_string.
 		customdiff.ValidateChange("clusters",
 			func(ctx context.Context, old, new, m interface{}) error {
 				if len(old.([]interface{})) == 0 {
@@ -2574,9 +2581,10 @@ func resourceUniverseDiff() schema.CustomizeDiffFunc {
 					}
 					newCl := newClusters[i]
 					if oldCl.UserIntent.GetAwsArnString() != newCl.UserIntent.GetAwsArnString() {
-						return errors.New(
-							"aws_arn_string cannot be changed after universe creation: " +
-								"update support is not yet implemented in this provider version")
+						return fmt.Errorf(
+							"aws_arn_string of the %s cluster cannot be changed after "+
+								"universe creation: YBA applies the change by replacing "+
+								"every node of the universe", oldCl.ClusterType)
 					}
 				}
 				return nil
@@ -3838,14 +3846,16 @@ func resourceUniverseUpdate(
 			newUni = buildUniverse(d)
 		}
 
+		// addedCluster is the index of the read replica that this apply adds,
+		// or -1. It is created after the edits of the existing clusters, so
+		// that it joins the primary as the config leaves it (YBA requires the
+		// same software version and the same API and encryption settings).
+		addedCluster := -1
 		if len(clusters) > 2 {
 			tflog.Error(ctx, "Cannot have more than 1 Read only cluster")
 		} else {
 			if len(updateUni.UniverseDetails.Clusters) < len(clusters) {
-				tflog.Error(
-					ctx,
-					"Currently not supporting adding Read Replicas after universe creation",
-				)
+				addedCluster = len(clusters) - 1
 			} else if len(updateUni.UniverseDetails.Clusters) > len(clusters) {
 				var clusterUUID string
 				for _, v := range updateUni.UniverseDetails.Clusters {
@@ -3884,7 +3894,7 @@ func resourceUniverseUpdate(
 			}
 		}
 		for i, v := range clusters {
-			if !d.HasChange(fmt.Sprintf("clusters.%d", i)) {
+			if i == addedCluster || !d.HasChange(fmt.Sprintf("clusters.%d", i)) {
 				continue
 			}
 			cluster := v.(map[string]interface{})
@@ -4751,6 +4761,12 @@ func resourceUniverseUpdate(
 				ctx, c, cUUID, d, updateUni, imageBundleUpgrades,
 				sleepAfterMasterMs, sleepAfterTServerMs,
 			); diagErr != nil {
+				return diagErr
+			}
+		}
+
+		if addedCluster >= 0 {
+			if diagErr := addReadReplica(ctx, c, cUUID, d, addedCluster); diagErr != nil {
 				return diagErr
 			}
 		}

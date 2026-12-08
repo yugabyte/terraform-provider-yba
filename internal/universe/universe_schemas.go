@@ -335,10 +335,13 @@ func userIntentSchema() *schema.Resource {
 				Description: "Flag indicating whether a static IP should be assigned.",
 			},
 			"aws_arn_string": {
-				Type:        schema.TypeString,
-				Optional:    true,
-				Default:     "",
-				Description: "IP ARN String.",
+				Type:     schema.TypeString,
+				Optional: true,
+				Default:  "",
+				Description: "ARN of the AWS IAM instance profile of the cluster's nodes. " +
+					"Set it when you create the universe or add the read replica. It " +
+					"cannot be changed later: YugabyteDB Anywhere applies a change by " +
+					"replacing every node of the universe.",
 			},
 			"enable_ipv6": {
 				Type:        schema.TypeBool,

@@ -166,3 +166,53 @@ resource "yba_universe" "encrypted_at_rest" {
   }
   communication_ports {}
 }
+
+# Universe with a read replica (ASYNC cluster). Put the ASYNC block after the
+# PRIMARY block. Add it when you create the universe or later. The read replica
+# must match the primary's yb_software_version, API, authentication, encryption
+# and assign_public_ip settings. It can set its own nodes, zones, instance type
+# and aws_arn_string.
+resource "yba_universe" "read_replica" {
+  clusters {
+    cluster_type = "PRIMARY"
+    user_intent {
+      universe_name      = "<universe-name>"
+      provider           = yba_aws_provider.aws.id
+      region_list        = yba_aws_provider.aws.regions[*].uuid
+      num_nodes          = 3
+      replication_factor = 3
+      instance_type      = "<instance-type>"
+      device_info {
+        num_volumes  = 1
+        volume_size  = 375
+        storage_type = "<storage-type>"
+      }
+      use_time_sync       = true
+      enable_ysql         = true
+      yb_software_version = data.yba_release_version.release_version.id
+      access_key_code     = data.yba_provider_key.cloud_key.id
+    }
+  }
+  clusters {
+    cluster_type = "ASYNC"
+    user_intent {
+      universe_name      = "<universe-name>"
+      provider           = yba_aws_provider.aws.id
+      region_list        = yba_aws_provider.aws.regions[*].uuid
+      num_nodes          = 1
+      replication_factor = 1
+      instance_type      = "<instance-type>"
+      device_info {
+        num_volumes  = 1
+        volume_size  = 375
+        storage_type = "<storage-type>"
+      }
+      use_time_sync       = true
+      enable_ysql         = true
+      yb_software_version = data.yba_release_version.release_version.id
+      access_key_code     = data.yba_provider_key.cloud_key.id
+      aws_arn_string      = "<instance-profile-arn>"
+    }
+  }
+  communication_ports {}
+}
