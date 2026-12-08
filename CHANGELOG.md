@@ -1,3 +1,9 @@
+## v1.2.0 (Unreleased)
+
+### Enhancements
+
+- `yba_universe`: add a read replica to an existing universe: add an `ASYNC` `clusters` block after the `PRIMARY` block. The read replica can set its own `aws_arn_string`. v1.0.0 rejected the new block at plan time. `terraform plan` rejects a read replica whose software version, API, authentication, encryption or public IP settings differ from the primary.
+
 ## v1.1.0 (October 2026)
 
 This release adds resources for encryption in transit and certificate rotation, encryption at rest, log and metric export, YugabyteDB releases, custom hooks, runtime configuration, load balancers, and Perf Advisor. It also adds inline inputs and a custom SSH port to `yba_installer`. The provider still requires YugabyteDB Anywhere 2024.2.0.0 or later. Some new resources need a later release; each page gives its minimum.

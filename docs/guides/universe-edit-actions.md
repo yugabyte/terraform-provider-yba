@@ -51,6 +51,7 @@ no task is dispatched. To change one of these, destroy and recreate the universe
 | [Update Communication Ports](#update-communication-ports) | Mutable fields in `communication_ports` change without cluster changes | Updating Universe |
 | [Certificate Rotation](#certificate-rotation) | `root_ca` or `client_root_ca` changes, or a `cert_rotation` trigger changes | Updating Certificates |
 | [Encryption at Rest](#encryption-at-rest) | `encryption_at_rest` block added with `enabled = true`, or its `kms_config_uuid`, `universe_key_rotation_trigger` or `enabled` changes | Enabling encryption at rest, Rotating encryption at rest, or Disabling encryption at rest |
+| [Add Read Replica](#add-read-replica) | ASYNC cluster added to the `clusters` list of an existing universe | Creating Cluster |
 | [Delete Read Replica](#delete-read-replica) | ASYNC cluster removed from `clusters` list | Deleting Read Replica |
 | [Delete Universe](#delete-universe) | `terraform destroy` | Deleting Universe |
 
@@ -808,6 +809,28 @@ into the cluster edit request and no separate port-only task is dispatched.
 
 ---
 
+## Add Read Replica
+
+**Trigger:** An ASYNC cluster entry is added to the `clusters` list of an existing universe,
+after the PRIMARY entry.
+
+**Task name:** Creating Cluster
+
+**Behavior:** Creates the read replica nodes. The PRIMARY cluster is unaffected. Without a
+`cloud_list`, YugabyteDB Anywhere picks the zones from `region_list`. The read replica can
+set its own `aws_arn_string`.
+
+The read replica must have the same `yb_software_version`, `enable_ysql`, `enable_ysql_auth`,
+`enable_ycql`, `enable_ycql_auth`, `enable_yedis`, `enable_node_to_node_encrypt`,
+`enable_client_to_node_encrypt` and `assign_public_ip` as the PRIMARY cluster.
+`terraform plan` rejects a read replica that differs.
+
+A read replica that was created outside Terraform is not in the configuration, and the next
+`terraform apply` deletes it. To keep it, add an ASYNC entry with the values that
+`terraform state show` gives for it.
+
+---
+
 ## Delete Read Replica
 
 **Trigger:** An ASYNC cluster entry is removed from the `clusters` list in the Terraform
@@ -822,8 +845,7 @@ configuration.
 | `delete_options.force_delete` | When `true`, forces deletion even if the cluster has errors. |
 
 **Behavior:** Removes the read replica cluster from the universe. The PRIMARY cluster is
-unaffected. Adding a read replica after the universe has been created is not currently
-supported -- read replicas may only be specified at universe creation time.
+unaffected.
 
 ---
 
@@ -884,14 +906,16 @@ fixed order:
    after the per-cluster loop that carries the per-cluster deltas (Primary, Read
    Replica, or both).
 7. **VM Image Upgrade** (after cluster edit, if not already run before scale-out)
-8. **Update Communication Ports** (if only ports changed with no cluster changes)
-9. **Certificate Rotation**: root certificate rotation first (if `root_ca` or
-   `client_root_ca` changed and an earlier step did not already apply the change), then
-   server certificate rotation (if a `cert_rotation` trigger changed), as two tasks. When
-   both run, the second task re-issues the server certificates that the first one already
-   issued, with another restart of every node. Do not change a trigger in the same apply as
-   `root_ca` or `client_root_ca`.
-10. **Encryption at Rest**: enable, master key rotation, or disable first, then universe
+8. **Add Read Replica** (if an ASYNC cluster is added). It runs after the PRIMARY edits, so
+   that the read replica joins the PRIMARY with its new software version and settings.
+9. **Update Communication Ports** (if only ports changed with no cluster changes)
+10. **Certificate Rotation**: root certificate rotation first (if `root_ca` or
+    `client_root_ca` changed and an earlier step did not already apply the change), then
+    server certificate rotation (if a `cert_rotation` trigger changed), as two tasks. When
+    both run, the second task re-issues the server certificates that the first one already
+    issued, with another restart of every node. Do not change a trigger in the same apply as
+    `root_ca` or `client_root_ca`.
+11. **Encryption at Rest**: enable, master key rotation, or disable first, then universe
     key rotation (if `universe_key_rotation_trigger` changed), as separate tasks. None of
     them restart nodes.
 

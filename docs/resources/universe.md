@@ -179,11 +179,65 @@ resource "yba_universe" "encrypted_at_rest" {
   }
   communication_ports {}
 }
+
+# Universe with a read replica (ASYNC cluster). Put the ASYNC block after the
+# PRIMARY block. Add it when you create the universe or later. The read replica
+# must match the primary's yb_software_version, API, authentication, encryption
+# and assign_public_ip settings. It can set its own nodes, zones, instance type
+# and aws_arn_string.
+resource "yba_universe" "read_replica" {
+  clusters {
+    cluster_type = "PRIMARY"
+    user_intent {
+      universe_name      = "<universe-name>"
+      provider           = yba_aws_provider.aws.id
+      region_list        = yba_aws_provider.aws.regions[*].uuid
+      num_nodes          = 3
+      replication_factor = 3
+      instance_type      = "<instance-type>"
+      device_info {
+        num_volumes  = 1
+        volume_size  = 375
+        storage_type = "<storage-type>"
+      }
+      use_time_sync       = true
+      enable_ysql         = true
+      yb_software_version = data.yba_release_version.release_version.id
+      access_key_code     = data.yba_provider_key.cloud_key.id
+    }
+  }
+  clusters {
+    cluster_type = "ASYNC"
+    user_intent {
+      universe_name      = "<universe-name>"
+      provider           = yba_aws_provider.aws.id
+      region_list        = yba_aws_provider.aws.regions[*].uuid
+      num_nodes          = 1
+      replication_factor = 1
+      instance_type      = "<instance-type>"
+      device_info {
+        num_volumes  = 1
+        volume_size  = 375
+        storage_type = "<storage-type>"
+      }
+      use_time_sync       = true
+      enable_ysql         = true
+      yb_software_version = data.yba_release_version.release_version.id
+      access_key_code     = data.yba_provider_key.cloud_key.id
+      aws_arn_string      = "<instance-profile-arn>"
+    }
+  }
+  communication_ports {}
+}
 ```
 
 The details for configuration are available in the [YugabyteDB Anywhere Create YugabyteDB universe deployments](https://docs.yugabyte.com/stable/yugabyte-platform/create-deployments/) and [YugabyteDB Anywhere Manage YugabyteDB universe deployments](https://docs.yugabyte.com/stable/yugabyte-platform/manage-deployments/).
 
-~> **Note:** Adding a read replica cluster after universe creation is not supported.
+~> **Note:** To add a read replica to an existing universe, add an `ASYNC` `clusters` block
+after the `PRIMARY` block. A read replica that was created outside Terraform (in the
+YugabyteDB Anywhere UI or API) is not in the configuration, and the next `terraform apply`
+deletes it. To keep it, add an `ASYNC` block with the values that `terraform state show`
+gives for it. Then `terraform plan` shows no change for the read replica.
 
 ~> **Warning:** Read replica (ASYNC cluster) support is not fully documented in this provider. Configuration options for ASYNC clusters may be incomplete or subject to change. Use read replicas with caution and refer to the YugabyteDB Anywhere UI or API documentation for the full set of supported options.
 
@@ -276,7 +330,7 @@ Optional:
 - `access_key_code` (String) Access Key code of provider. Required for cloud providers (aws, gcp, azu). Not required for on-prem providers whose nodes have the YBA node agent installed.
 - `assign_public_ip` (Boolean) Assign Public IP to universe nodes. True by default.
 - `assign_static_ip` (Boolean) Flag indicating whether a static IP should be assigned.
-- `aws_arn_string` (String) IP ARN String.
+- `aws_arn_string` (String) ARN of the AWS IAM instance profile of the cluster's nodes. Set it when you create the universe or add the read replica. It cannot be changed later: YugabyteDB Anywhere applies a change by replacing every node of the universe.
 - `dedicated_masters` (Block List, Max: 1) When present, master processes run on dedicated nodes separate from TServer processes. Omitting this block runs masters co-located with TServers. Only valid on the PRIMARY cluster; setting it on a Read Replica (ASYNC) cluster is an error. Once set, dedicated mode cannot be toggled off after universe creation.
 
 Inheritance and ownership rules:
