@@ -239,7 +239,7 @@ func TestAccLong_Universe_Azure_UpdatePrimaryNodes(t *testing.T) {
 		},
 		ProviderFactories: acctest.ProviderFactories,
 		CheckDestroy:      testAccCheckDestroyProviderAndUniverse("AZURE"),
-		Steps: []resource.TestStep{
+		Steps: append([]resource.TestStep{
 			{
 				Config: universeAzureConfigWithNodes(rName, 3),
 				Check: resource.ComposeTestCheckFunc(
@@ -255,7 +255,10 @@ func TestAccLong_Universe_Azure_UpdatePrimaryNodes(t *testing.T) {
 					testAccCheckNumNodes(&universe, 4),
 				),
 			},
-		},
+		}, readReplicaSteps(t, "AZURE", "yba_universe.azu", &universe,
+			func(withReplica bool) string {
+				return universeAzureConfigWithReadReplica(rName, 4, withReplica)
+			})...),
 	})
 }
 
@@ -463,6 +466,17 @@ func universeAwsConfigWithLDAPGFlags(name string, nodes int) string {
 func universeAzureConfigWithNodes(name string, nodes int) string {
 	return acctest.YBAProviderBlock("AZURE") + cloudProviderAzureConfig(name+"-provider") +
 		universeConfigWithProviderWithNodes("azu", name, nodes)
+}
+
+// universeAzureConfigWithReadReplica is universeAzureConfigWithNodes with the
+// read replica of readReplicaBlock when withReplica is true.
+func universeAzureConfigWithReadReplica(name string, nodes int, withReplica bool) string {
+	if !withReplica {
+		return universeAzureConfigWithNodes(name, nodes)
+	}
+	return acctest.YBAProviderBlock("AZURE") + cloudProviderAzureConfig(name+"-provider") +
+		universeConfigWithProviderWithNodesAndExtra("azu", name, nodes,
+			readReplicaBlock("azu", name))
 }
 
 // An older preview build than the fixture's own, so tests that read
