@@ -2,7 +2,11 @@
 
 ### Enhancements
 
-- `yba_universe`: add a read replica to an existing universe: add an `ASYNC` `clusters` block after the `PRIMARY` block. The read replica can set its own `aws_arn_string`. v1.0.0 rejected the new block at plan time. `terraform plan` rejects a read replica whose software version, API, authentication, encryption or public IP settings differ from the primary.
+- `yba_universe`: add a read replica to an existing universe: add an `ASYNC` `clusters`
+  block after the `PRIMARY` block. The read replica can set its own `aws_arn_string`.
+  Earlier releases rejected the new block at plan time. When the values are known at plan
+  time, `terraform plan` rejects a read replica that it adds whose software version, API,
+  authentication, encryption or public IP settings differ from the primary.
 
 ## v1.1.0 (October 2026)
 

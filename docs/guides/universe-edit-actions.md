@@ -823,11 +823,18 @@ set its own `aws_arn_string`.
 The read replica must have the same `yb_software_version`, `enable_ysql`, `enable_ysql_auth`,
 `enable_ycql`, `enable_ycql_auth`, `enable_yedis`, `enable_node_to_node_encrypt`,
 `enable_client_to_node_encrypt` and `assign_public_ip` as the PRIMARY cluster.
-`terraform plan` rejects a read replica that differs.
+When these values are known at plan time, `terraform plan` rejects a read replica that it
+adds and that differs.
 
 A read replica that was created outside Terraform is not in the configuration, and the next
-`terraform apply` deletes it. To keep it, add an ASYNC entry with the values that
+`terraform apply` deletes it. To keep it, run `terraform apply -refresh-only` to save the
+read replica in the state. Then add an ASYNC entry with the values that
 `terraform state show` gives for it.
+
+If the task fails, YugabyteDB Anywhere keeps the read replica in the universe, and the
+Terraform state holds it too, so the next `terraform plan` shows no change. Retry the failed
+task in YugabyteDB Anywhere. Until it succeeds, YugabyteDB Anywhere refuses most other
+changes to the universe.
 
 ---
 
@@ -906,15 +913,16 @@ fixed order:
    after the per-cluster loop that carries the per-cluster deltas (Primary, Read
    Replica, or both).
 7. **VM Image Upgrade** (after cluster edit, if not already run before scale-out)
-8. **Add Read Replica** (if an ASYNC cluster is added). It runs after the PRIMARY edits, so
-   that the read replica joins the PRIMARY with its new software version and settings.
-9. **Update Communication Ports** (if only ports changed with no cluster changes)
-10. **Certificate Rotation**: root certificate rotation first (if `root_ca` or
-    `client_root_ca` changed and an earlier step did not already apply the change), then
-    server certificate rotation (if a `cert_rotation` trigger changed), as two tasks. When
-    both run, the second task re-issues the server certificates that the first one already
-    issued, with another restart of every node. Do not change a trigger in the same apply as
-    `root_ca` or `client_root_ca`.
+8. **Update Communication Ports** (if only ports changed with no cluster changes)
+9. **Certificate Rotation**: root certificate rotation first (if `root_ca` or
+   `client_root_ca` changed and an earlier step did not already apply the change), then
+   server certificate rotation (if a `cert_rotation` trigger changed), as two tasks. When
+   both run, the second task re-issues the server certificates that the first one already
+   issued, with another restart of every node. Do not change a trigger in the same apply as
+   `root_ca` or `client_root_ca`.
+10. **Add Read Replica** (if an ASYNC cluster is added). It runs after every step above,
+    so that the read replica joins the universe with the PRIMARY's new software version and
+    settings, and with the new ports and certificates.
 11. **Encryption at Rest**: enable, master key rotation, or disable first, then universe
     key rotation (if `universe_key_rotation_trigger` changed), as separate tasks. None of
     them restart nodes.
