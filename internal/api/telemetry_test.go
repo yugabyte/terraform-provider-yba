@@ -131,6 +131,7 @@ func TestGetTelemetryProviderSuccess(t *testing.T) {
 	}
 	if provider == nil {
 		t.Fatal("expected non-nil provider")
+		return
 	}
 	if provider.UUID != "tp-1" || provider.Name != "my-otlp" {
 		t.Errorf("unexpected provider %+v", provider)

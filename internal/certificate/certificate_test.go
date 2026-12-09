@@ -599,13 +599,14 @@ func TestCustomServerReadSplitsDownloadedChain(t *testing.T) {
 	}
 }
 
-// rewrapPEM re-encodes every certificate block's base64 at the given column
-// width, emulating a PEM authored by a tool other than YBA's writer.
+// rewrapPEM re-encodes the base64 of the first certificate block at the given
+// column width, emulating a PEM authored by a tool other than YBA's writer.
 func rewrapPEM(t *testing.T, content string, width int) string {
 	t.Helper()
 	block, _ := pem.Decode([]byte(content))
 	if block == nil {
 		t.Fatal("rewrapPEM: no PEM block")
+		return ""
 	}
 	b64 := base64.StdEncoding.EncodeToString(block.Bytes)
 	var sb strings.Builder
