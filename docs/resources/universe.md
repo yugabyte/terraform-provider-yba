@@ -236,10 +236,9 @@ The details for configuration are available in the [YugabyteDB Anywhere Create Y
 ~> **Note:** To add a read replica to an existing universe, add an `ASYNC` `clusters` block
 after the `PRIMARY` block. A read replica that was created outside Terraform (in the
 YugabyteDB Anywhere UI or API) is not in the configuration, and the next `terraform apply`
-deletes it. To keep it, add an `ASYNC` block with the values that `terraform state show`
-gives for it. Then `terraform plan` shows no change for the read replica.
-
-~> **Warning:** Read replica (ASYNC cluster) support is not fully documented in this provider. Configuration options for ASYNC clusters may be incomplete or subject to change. Use read replicas with caution and refer to the YugabyteDB Anywhere UI or API documentation for the full set of supported options.
+deletes it. To keep it, run `terraform apply -refresh-only` to save the read replica in the
+state. Then add an `ASYNC` block with the values that `terraform state show` gives for it.
+`terraform plan` then shows no change for the read replica.
 
 The [Universe Edit Actions](../guides/universe-edit-actions.md) guide describes every
 in-place edit operation: what triggers it, how it behaves, and in which order operations run.
@@ -330,7 +329,7 @@ Optional:
 - `access_key_code` (String) Access Key code of provider. Required for cloud providers (aws, gcp, azu). Not required for on-prem providers whose nodes have the YBA node agent installed.
 - `assign_public_ip` (Boolean) Assign Public IP to universe nodes. True by default.
 - `assign_static_ip` (Boolean) Flag indicating whether a static IP should be assigned.
-- `aws_arn_string` (String) ARN of the AWS IAM instance profile of the cluster's nodes. Set it when you create the universe or add the read replica. It cannot be changed later: YugabyteDB Anywhere applies a change by replacing every node of the universe.
+- `aws_arn_string` (String) ARN of the AWS IAM instance profile of the cluster's nodes. Set it when you create the universe or add the read replica. It cannot be changed later: YugabyteDB Anywhere applies a change by replacing every node of the cluster.
 - `dedicated_masters` (Block List, Max: 1) When present, master processes run on dedicated nodes separate from TServer processes. Omitting this block runs masters co-located with TServers. Only valid on the PRIMARY cluster; setting it on a Read Replica (ASYNC) cluster is an error. Once set, dedicated mode cannot be toggled off after universe creation.
 
 Inheritance and ownership rules:

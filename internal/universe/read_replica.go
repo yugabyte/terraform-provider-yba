@@ -86,6 +86,48 @@ func readReplicaCreateParams(
 	}
 }
 
+// validateReadReplicaOrder rejects a read replica added before the PRIMARY
+// block of an existing universe. Update pairs each cluster block with YBA's
+// cluster at the same index, and YBA lists the primary first.
+func validateReadReplicaOrder(_ context.Context, old, new, _ interface{}) error {
+	oldList, _ := old.([]interface{})
+	newList, _ := new.([]interface{})
+	if len(oldList) == 0 || len(newList) <= len(oldList) {
+		return nil
+	}
+	if first, _ := newList[0].(map[string]interface{}); first["cluster_type"] != "PRIMARY" {
+		return fmt.Errorf("a read replica added to an existing universe must follow the "+
+			"PRIMARY clusters block (clusters.0.cluster_type=%v)", first["cluster_type"])
+	}
+	return nil
+}
+
+// validateAwsArnUnchanged rejects a change of aws_arn_string on a cluster that
+// exists. YBA replaces every node of a cluster whose aws_arn_string changes
+// (UniverseCRUDHandler.isAwsArnChanged, then shouldReplaceNode), although EC2
+// can change the instance profile in place. Keep the change out until YBA does
+// that (PLAT-24238). A read replica added in this apply has no old cluster, so
+// it can set its own aws_arn_string.
+func validateAwsArnUnchanged(_ context.Context, old, new, _ interface{}) error {
+	oldList, _ := old.([]interface{})
+	newList, _ := new.([]interface{})
+	for i, raw := range oldList {
+		if i >= len(newList) {
+			break
+		}
+		oldCl, _ := raw.(map[string]interface{})
+		newCl, _ := newList[i].(map[string]interface{})
+		oldArn, _ := userIntentMap(oldCl)["aws_arn_string"].(string)
+		newArn, _ := userIntentMap(newCl)["aws_arn_string"].(string)
+		if oldArn != newArn {
+			return fmt.Errorf("aws_arn_string of the %v cluster cannot be changed after "+
+				"universe creation: YBA replaces every node of the cluster for this change",
+				oldCl["cluster_type"])
+		}
+	}
+	return nil
+}
+
 // readReplicaMatchFields are the user_intent fields that YBA requires to be
 // equal on the read replica and the primary (UniverseCRUDHandler
 // validateConsistency, and the software version check of

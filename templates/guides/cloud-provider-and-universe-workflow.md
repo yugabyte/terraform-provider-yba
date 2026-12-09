@@ -292,12 +292,14 @@ To add a read replica to an existing universe, add the ASYNC cluster block after
 block and run `terraform apply`. The read replica must have the same `yb_software_version`,
 `enable_ysql`, `enable_ysql_auth`, `enable_ycql`, `enable_ycql_auth`, `enable_yedis`,
 `enable_node_to_node_encrypt`, `enable_client_to_node_encrypt` and `assign_public_ip` as the
-primary. `terraform plan` rejects a read replica that differs.
+primary. When these values are known at plan time, `terraform plan` rejects a read replica
+that it adds and that differs.
 
 To delete a read replica, remove the ASYNC cluster block and run `terraform apply`.
 
 A read replica that was created outside Terraform is not in the configuration, so
-`terraform apply` deletes it. To keep it, add an ASYNC cluster block with the values that
+`terraform apply` deletes it. To keep it, run `terraform apply -refresh-only` to save the
+read replica in the state. Then add an ASYNC cluster block with the values that
 `terraform state show` gives for it.
 
 ## Universe with Custom Zone Placement
