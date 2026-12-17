@@ -62,12 +62,15 @@ destroy-gcp: auth init-gcp
 # into the gitignored, 0600 `env` file. Concatenates each fixture's test_env
 # output: gcp supplies the standing YBA endpoint and TF_VAR_GCP_*; azure supplies
 # TF_VAR_AZURE_*; aws supplies TF_VAR_AWS_*/TF_VAR_S3_*. Each also exports the
-# endpoint of its own YBA. oci (TF_VAR_OCI_*) is optional: it is included only
-# once `make apply-oci` has produced its test_env output.
+# endpoint of its own YBA. Only gcp is required: azure, aws and oci
+# (TF_VAR_OCI_*) are included once `make apply-<cloud>` has produced their
+# test_env output, and their tests skip until then.
 env: auth init-gcp init-azure init-aws init-oci
 	@echo "Generating '$@' file from the Terraform state"
 	@umask 077; : > $@; \
-	for c in gcp azure aws $$(terraform -chdir=oci output -raw test_env >/dev/null 2>&1 && echo oci); do \
+	for c in gcp $$(for o in azure aws oci; do \
+		terraform -chdir=$$o output -raw test_env >/dev/null 2>&1 && echo $$o; \
+	done); do \
 		terraform -chdir=$$c output -raw test_env >> $@; \
 		printf '\n' >> $@; \
 	done
