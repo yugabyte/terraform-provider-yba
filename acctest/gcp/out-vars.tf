@@ -31,7 +31,9 @@
 # TF_VAR_GCP_SSH_USER is the OS Login user of the YBA service account and
 # TF_VAR_GCP_INSTANCE_TEMPLATE the node template that turns OS Login on (see
 # ybdb.tf). Universe nodes run OS Login, so YBA logs in to them as its own
-# account. TF_VAR_GCP_NODE_SSH_KEY_B64 is the node key already on that account's OS Login
+# account. TF_VAR_GCP_SERVICE_ACCOUNT is that account, which the OS image
+# upgrade test attaches to the throwaway YBA VM it creates.
+# TF_VAR_GCP_NODE_SSH_KEY_B64 is the node key already on that account's OS Login
 # profile, which the tests' GCP providers register (see ybdb.tf).
 
 locals {
@@ -43,6 +45,7 @@ locals {
     TF_VAR_GCP_IMAGE='${data.google_compute_image.ybdb.self_link}'
     TF_VAR_GCP_SSH_USER='sa_${google_service_account.yba.unique_id}'
     TF_VAR_GCP_INSTANCE_TEMPLATE='${google_compute_instance_template.ybdb_node.name}'
+    TF_VAR_GCP_SERVICE_ACCOUNT='${google_service_account.yba.email}'
     TF_VAR_GCP_NODE_SSH_KEY_B64='${base64encode(tls_private_key.ybdb_node.private_key_pem)}'
     TF_VAR_GCP_YBA_VERSION='${var.yba_version}'
     TF_VAR_GCS_BACKUP_LOCATION='gs://${google_storage_bucket.backups.name}'

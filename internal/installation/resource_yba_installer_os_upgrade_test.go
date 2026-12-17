@@ -19,12 +19,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
@@ -43,6 +47,13 @@ import (
 // are AlmaLinux 9 — alma8's older Python fails YBA preflight. ~30 min (two
 // real YBA installs); missing TF_VAR_GCP_YBA_VERSION or repo-root license
 // skips the test rather than failing it.
+//
+// The VM has no public address and runs OS Login, like the fixture's own YBA
+// VM: the test reaches SSH and the YBA API through IAP tunnels it opens itself,
+// and the startup script creates the installer's user. The VM runs as the
+// fixture's service account, which YBA uses as host credentials. The test
+// creates Google resources itself, so it needs Application Default
+// Credentials and runs locally, not in CI.
 func TestAccLong_YBA_GCP_OSImageUpgrade(t *testing.T) {
 	ybaVersion := os.Getenv("TF_VAR_GCP_YBA_VERSION")
 	licensePath := repoPath("yugabyte_anywhere.lic")
@@ -55,17 +66,32 @@ func TestAccLong_YBA_GCP_OSImageUpgrade(t *testing.T) {
 
 	name := gcpSafeName(acctest.RandomName("ybaosup"))
 
+	// Checked before resource.Test, not in PreCheck: the step configs carry
+	// the tunnels' local ports, and the SDK builds them before PreCheck runs.
+	if os.Getenv("TF_ACC") == "" {
+		t.Skip("TF_ACC not set; skipping YBA OS-image-upgrade test")
+	}
+	acctest.TestAccPreCheckGCPHostCredentials(t)
+	acctest.TestAccPreCheckGoogleADC(t)
+	if os.Getenv("TF_VAR_GCP_SERVICE_ACCOUNT") == "" {
+		t.Skip("TF_VAR_GCP_SERVICE_ACCOUNT not set; skipping YBA OS-image-upgrade test")
+	}
+	if _, err := exec.LookPath("gcloud"); err != nil {
+		t.Skip("gcloud not found; skipping YBA OS-image-upgrade test")
+	}
+	if ybaVersion == "" {
+		t.Skip("TF_VAR_GCP_YBA_VERSION not set; skipping YBA OS-image-upgrade test")
+	}
+	if _, err := os.Stat(licensePath); err != nil {
+		t.Skipf("YBA license not found at %s; skipping YBA OS-image-upgrade test",
+			licensePath)
+	}
+	project := os.Getenv("TF_VAR_GCP_PROJECT_ID")
+	zone := os.Getenv("TF_VAR_GCP_REGION") + "-a"
+	sshPort := startIAPTunnel(t, project, zone, name, 22)
+	apiPort := startIAPTunnel(t, project, zone, name, 443)
+
 	resource.Test(t, resource.TestCase{
-		PreCheck: func() {
-			acctest.TestAccPreCheckGCP(t)
-			if ybaVersion == "" {
-				t.Skip("TF_VAR_GCP_YBA_VERSION not set; skipping YBA OS-image-upgrade test")
-			}
-			if _, err := os.Stat(licensePath); err != nil {
-				t.Skipf("YBA license not found at %s; skipping YBA OS-image-upgrade test",
-					licensePath)
-			}
-		},
 		ProviderFactories: acctest.ProviderFactories,
 		ExternalProviders: map[string]resource.ExternalProvider{
 			"google": {Source: "hashicorp/google", VersionConstraint: ">= 5.0"},
@@ -77,7 +103,7 @@ func TestAccLong_YBA_GCP_OSImageUpgrade(t *testing.T) {
 			{
 				Config: osUpgradeGCPConfig(name,
 					"data.google_compute_image.old.self_link", ybaVersion,
-					bootScriptPath, licensePath, settingsPath),
+					bootScriptPath, licensePath, settingsPath, sshPort, apiPort),
 				Check: resource.ComposeTestCheckFunc(
 					captureAttr("yba_gcp_provider.test", "id", &providerUUIDBefore),
 					captureAttr("google_compute_instance.yba", "instance_id",
@@ -89,7 +115,7 @@ func TestAccLong_YBA_GCP_OSImageUpgrade(t *testing.T) {
 			{
 				Config: osUpgradeGCPConfig(name,
 					"data.google_compute_image.new.self_link", ybaVersion,
-					bootScriptPath, licensePath, settingsPath),
+					bootScriptPath, licensePath, settingsPath, sshPort, apiPort),
 				Check: resource.ComposeTestCheckFunc(
 					captureAttr("yba_gcp_provider.test", "id", &providerUUIDAfter),
 					captureAttr("google_compute_instance.yba", "instance_id",
@@ -100,7 +126,7 @@ func TestAccLong_YBA_GCP_OSImageUpgrade(t *testing.T) {
 					checkOSUpgradePreservedProvider(t,
 						&instanceIDBefore, &instanceIDAfter,
 						&providerUUIDBefore, &providerUUIDAfter),
-					checkProviderStillOnYBA(t, &providerUUIDAfter),
+					checkProviderStillOnYBA(t, &providerUUIDAfter, apiPort),
 				),
 			},
 		},
@@ -189,9 +215,10 @@ func imageName(link string) string {
 // checkProviderStillOnYBA asks the rehydrated YBA (host/token from state, not
 // the shared fixture YBA) for the pre-upgrade provider — direct proof that
 // /opt/yugabyte/data survived.
-func checkProviderStillOnYBA(t *testing.T, providerUUID *string) resource.TestCheckFunc {
+func checkProviderStillOnYBA(
+	t *testing.T, providerUUID *string, apiPort int) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
-		host := stateAttr(s, "google_compute_address.yba", "address")
+		host := fmt.Sprintf("127.0.0.1:%d", apiPort)
 		token := stateAttr(s, "yba_customer_resource.customer", "api_token")
 		if host == "" || token == "" {
 			return errors.New("could not read YBA host/api_token from state")
@@ -255,22 +282,19 @@ func stateAttr(s *terraform.State, resourceName, attr string) string {
 // everything else is constant so the only planned change between steps is the
 // host reimage.
 func osUpgradeGCPConfig(
-	name, bootImageRef, ybaVersion, bootScript, license, settings string) string {
+	name, bootImageRef, ybaVersion, bootScript, license, settings string,
+	sshPort, apiPort int) string {
 	return fmt.Sprintf(`
 variable "GCP_PROJECT_ID" { type = string }
 variable "GCP_REGION"     { type = string }
 variable "GCP_VPC_NETWORK" { type = string }
 variable "GCP_SUBNETWORK"  { type = string }
 
-variable "GCP_CREDENTIALS" {
-  type      = string
-  sensitive = true
-}
+variable "GCP_SERVICE_ACCOUNT" { type = string }
 
 provider "google" {
-  project     = var.GCP_PROJECT_ID
-  region      = var.GCP_REGION
-  credentials = var.GCP_CREDENTIALS
+  project = var.GCP_PROJECT_ID
+  region  = var.GCP_REGION
 }
 
 # Two most recent AlmaLinux 9 images, so nothing pins image names: new = family
@@ -298,7 +322,7 @@ data "google_compute_image" "old" {
 # customer on the freshly-created VM, before any API token exists.
 provider "yba" {
   alias = "bootstrap"
-  host  = google_compute_address.yba.address
+  host  = "127.0.0.1:%[7]d"
 
   api_token = ""
 }
@@ -306,7 +330,7 @@ provider "yba" {
 # Authenticated YBA provider: token comes from the customer above, so it
 # configures only after YBA is up; creates the provider whose survival is asserted.
 provider "yba" {
-  host         = google_compute_address.yba.address
+  host         = "127.0.0.1:%[7]d"
   api_token    = yba_customer_resource.customer.api_token
   enable_https = true
 }
@@ -316,11 +340,12 @@ resource "tls_private_key" "yba" {
   rsa_bits  = 4096
 }
 
-# Static external IP so the YBA address stays constant across the VM reimage.
+# Static internal IP so the YBA address stays constant across the VM reimage.
 resource "google_compute_address" "yba" {
   name         = "%[1]s"
   region       = var.GCP_REGION
-  address_type = "EXTERNAL"
+  address_type = "INTERNAL"
+  subnetwork   = var.GCP_SUBNETWORK
 }
 
 # NOT recreated when the boot image changes: /opt/yugabyte/data outliving the
@@ -336,10 +361,6 @@ resource "google_compute_instance" "yba" {
   name         = "%[1]s"
   machine_type = "n2-standard-4"
   zone         = "${var.GCP_REGION}-a"
-
-  # Opts into the fixture's direct-ingress firewall rule (the standing YBA VM
-  # is untagged and IAP-only): this test SSHes here straight from the runner.
-  tags = ["yba-install-target"]
 
   allow_stopping_for_update = true
 
@@ -360,22 +381,25 @@ resource "google_compute_instance" "yba" {
     device_name = "%[1]s"
   }
 
+  # No public address. The test reaches the VM through IAP tunnels and the
+  # VM reaches the internet through the fixture's Cloud NAT.
   network_interface {
     network    = var.GCP_VPC_NETWORK
     subnetwork = var.GCP_SUBNETWORK
-
-    access_config {
-      nat_ip = google_compute_address.yba.address
-    }
+    network_ip = google_compute_address.yba.address
   }
 
+  # OS Login ignores ssh-keys metadata, so the startup script creates the
+  # installer's user from the two yba-ssh-* attributes.
   metadata = {
-    ssh-keys       = "yugabyte:${tls_private_key.yba.public_key_openssh}"
-    startup-script = file("%[3]s")
+    enable-oslogin     = "TRUE"
+    yba-ssh-user       = "yugabyte"
+    yba-ssh-public-key = tls_private_key.yba.public_key_openssh
+    startup-script     = file("%[3]s")
   }
 
   service_account {
-    email  = jsondecode(var.GCP_CREDENTIALS).client_email
+    email  = var.GCP_SERVICE_ACCOUNT
     scopes = ["cloud-platform"]
   }
 }
@@ -405,7 +429,8 @@ resource "null_resource" "wait_for_data_mount" {
 
   connection {
     type        = "ssh"
-    host        = google_compute_address.yba.address
+    host        = "127.0.0.1"
+    port        = %[8]d
     user        = "yugabyte"
     private_key = tls_private_key.yba.private_key_openssh
     timeout     = "10m"
@@ -421,7 +446,8 @@ resource "null_resource" "wait_for_data_mount" {
 resource "yba_installer" "install" {
   provider = yba.bootstrap
 
-  ssh_host_ip               = google_compute_address.yba.address
+  ssh_host_ip               = "127.0.0.1"
+  ssh_port                  = %[8]d
   ssh_user                  = "yugabyte"
   ssh_private_key           = tls_private_key.yba.private_key_openssh
   yba_license_file          = "%[4]s"
@@ -455,10 +481,10 @@ resource "yba_customer_resource" "customer" {
 }
 
 resource "yba_gcp_provider" "test" {
-  name        = "%[1]s-provider"
-  credentials = var.GCP_CREDENTIALS
-  project_id  = var.GCP_PROJECT_ID
-  network     = var.GCP_VPC_NETWORK
+  name                 = "%[1]s-provider"
+  use_host_credentials = true
+  project_id           = var.GCP_PROJECT_ID
+  network              = var.GCP_VPC_NETWORK
   regions {
     code          = var.GCP_REGION
     shared_subnet = var.GCP_SUBNETWORK
@@ -470,7 +496,7 @@ resource "yba_gcp_provider" "test" {
 
   depends_on = [yba_customer_resource.customer]
 }
-`, name, bootImageRef, bootScript, license, settings, ybaVersion)
+`, name, bootImageRef, bootScript, license, settings, ybaVersion, apiPort, sshPort)
 }
 
 // repoPath resolves repo-relative paths via runtime.Caller so file() references
@@ -495,4 +521,41 @@ func gcpSafeName(s string) string {
 		s = "yba-" + s
 	}
 	return s
+}
+
+// startIAPTunnel forwards a free local port to port on the GCP VM vm through
+// IAP until the test ends, and returns the local port. The VM does not exist
+// yet when the test starts and is replaced mid-test, so gcloud is restarted
+// whenever it exits.
+func startIAPTunnel(t *testing.T, project, zone, vm string, port int) int {
+	t.Helper()
+	var lc net.ListenConfig
+	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("picking a local port for the IAP tunnel: %v", err)
+	}
+	local := l.Addr().(*net.TCPAddr).Port
+	if err := l.Close(); err != nil {
+		t.Fatalf("releasing the local port for the IAP tunnel: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for ctx.Err() == nil {
+			cmd := exec.CommandContext(ctx, "gcloud", "compute", "start-iap-tunnel",
+				vm, strconv.Itoa(port), "--project="+project, "--zone="+zone,
+				fmt.Sprintf("--local-host-port=localhost:%d", local))
+			_ = cmd.Run()
+			select {
+			case <-ctx.Done():
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	return local
 }
