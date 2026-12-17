@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -305,6 +306,29 @@ func TestAccPreCheckGCPUniverse(t *testing.T) {
 		if os.Getenv(v) == "" {
 			t.Skipf("%s not set; skipping GCP universe acceptance tests", v)
 		}
+	}
+}
+
+// TestAccPreCheckGoogleADC skips unless Google Application Default Credentials
+// are available to the test process: GOOGLE_APPLICATION_CREDENTIALS, or the
+// file `gcloud auth application-default login` writes. Use it for tests whose
+// config creates Google resources itself through the google provider. CI keeps
+// its federated login out of the test process, so these tests run locally.
+func TestAccPreCheckGoogleADC(t *testing.T) {
+	if os.Getenv(googleAppCredsEnv) != "" {
+		return
+	}
+	dir := os.Getenv("CLOUDSDK_CONFIG")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			t.Skipf("no Google Application Default Credentials: %v", err)
+		}
+		dir = filepath.Join(home, ".config", "gcloud")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "application_default_credentials.json")); err != nil {
+		t.Skip("no Google Application Default Credentials; skipping a test that " +
+			"creates Google resources itself")
 	}
 }
 
