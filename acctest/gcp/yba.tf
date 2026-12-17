@@ -14,11 +14,16 @@ locals {
   yba_ssh_host = "127.0.0.1"
   yba_ssh_port = 2222
   yba_api_host = "127.0.0.1:9443"
+
+  # The account the installer, destroy-time yba-ctl clean and the tunnel's SSH
+  # leg log in as. Not an OS Login user: the startup script creates it.
+  yba_ssh_user = "yugabyte"
 }
 
 # Dedicated SSH keypair for the standing YBA VM, generated once and kept in the
 # shared remote state (alongside random_password.customer). The public half goes
-# on the VM and the private half is fed to the installer inline via
+# into the VM's metadata for the startup script, and the private half is fed to
+# the installer inline via
 # ssh_private_key, so applies don't depend on (or drift against) any developer's
 # ~/.ssh keypair. Passing it inline (not as a file path) sidesteps the
 # installer's plan-time file-existence check, which a key generated in the same
@@ -33,12 +38,6 @@ resource "tls_private_key" "yba" {
 data "google_compute_image" "ybdb" {
   project = regex("projects/([^/]+)/", var.base_image)[0]
   family  = regex("/family/(.+)$", var.base_image)[0]
-}
-
-resource "google_compute_address" "yba" {
-  name         = "${var.prefix}-yba"
-  region       = var.gcp_region
-  address_type = "EXTERNAL"
 }
 
 # Persistent state for YBA, mounted at /opt/yugabyte/data by the startup
@@ -73,19 +72,20 @@ resource "google_compute_instance" "yba" {
     device_name = "${var.prefix}-yba"
   }
 
+  # No public address. Egress goes through Cloud NAT (network.tf), ingress
+  # through IAP only.
   network_interface {
     network    = google_compute_network.main.id
     subnetwork = google_compute_subnetwork.yba.id
-
-    access_config {
-      nat_ip = google_compute_address.yba.address
-    }
   }
 
-  # Public half of the generated keypair (the installer uses the private half).
   metadata = {
-    ssh-keys       = "yugabyte:${tls_private_key.yba.public_key_openssh}"
-    startup-script = file("${path.module}/../resources/gcp-bootscript.sh")
+    # OS Login on. sshd then ignores ssh-keys metadata, so the startup script
+    # creates the installer's user from the two yba-ssh-* attributes instead.
+    enable-oslogin     = "TRUE"
+    yba-ssh-user       = local.yba_ssh_user
+    yba-ssh-public-key = tls_private_key.yba.public_key_openssh
+    startup-script     = file("${path.module}/../resources/gcp-bootscript.sh")
   }
 
   service_account {
@@ -112,7 +112,7 @@ resource "yba_installer" "install" {
 
   ssh_host_ip               = local.yba_ssh_host
   ssh_port                  = local.yba_ssh_port
-  ssh_user                  = "yugabyte"
+  ssh_user                  = local.yba_ssh_user
   ssh_private_key           = tls_private_key.yba.private_key_openssh
   yba_license_file          = "${path.module}/../../yugabyte_anywhere.lic"
   application_settings_file = "${path.module}/../resources/yba-ctl.yml"
@@ -122,11 +122,13 @@ resource "yba_installer" "install" {
 
   # ssh_host_ip is tunnel-local, so nothing here implicitly depends on the
   # instance or the IAP path — without these the installer can start dialing
-  # before the VM/firewall/API exist and the tunnel has nothing to reach.
+  # before the VM/firewall/API exist and the tunnel has nothing to reach. The
+  # installer downloads YBA on the VM, which has egress only through the NAT.
   depends_on = [
     google_compute_instance.yba,
     google_compute_firewall.iap,
     google_project_service.iap,
+    google_compute_router_nat.nat,
   ]
 }
 

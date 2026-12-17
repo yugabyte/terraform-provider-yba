@@ -3,8 +3,8 @@
 #
 # HashiCorp Vault for the yba_hashicorp_vault_ear_config acceptance test: a
 # dev-mode server on a small VM in the YBA subnet. YBA reaches it at the VM's
-# internal IP. The external IP serves only the download of Vault: the
-# firewall admits only VPC and IAP traffic (network.tf).
+# internal IP. The VM has no public address and downloads Vault through Cloud
+# NAT. The firewall admits only VPC and IAP traffic (network.tf).
 #
 # The token, role ID and secret ID come from this state, and the boot script
 # gives them to Vault on every start, so the instance metadata holds them in
@@ -50,8 +50,6 @@ resource "google_compute_instance" "vault" {
   network_interface {
     network    = google_compute_network.main.id
     subnetwork = google_compute_subnetwork.yba.id
-
-    access_config {}
   }
 
   # metadata_startup_script replaces the VM when the script changes. The dev
@@ -67,4 +65,8 @@ resource "google_compute_instance" "vault" {
       mount_path    = local.vault_mount_path
       key_name      = local.vault_key_name
   })
+
+  # The boot script downloads Vault once, at first boot, with no retry. The
+  # reference to the VM's own subnet does not order it after the NAT.
+  depends_on = [google_compute_router_nat.nat]
 }

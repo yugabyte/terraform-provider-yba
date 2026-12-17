@@ -15,8 +15,7 @@ concurrency:
 
 jobs:
   # `make acctest-long` opens the IAP tunnel to the standing YBA itself
-  # (acctest/with-yba-tunnel.sh). The OS-image-upgrade test is the exception:
-  # its throwaway VM is tagged yba-install-target and reached directly.
+  # (acctest/with-yba-tunnel.sh).
   acctest-long:
     name: Acceptance Tests (Long)
     runs-on: ubuntu-latest
