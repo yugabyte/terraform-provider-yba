@@ -78,3 +78,11 @@ output "yba_password" {
   sensitive   = true
 }
 
+
+# CI signs in with it, see github.tf. Published as the
+# GCP_WORKLOAD_IDENTITY_PROVIDER repository variable by
+# `make -C acctest push-github-secrets`.
+output "github_workload_identity_provider" {
+  description = "Workload identity provider the acceptance-test workflows authenticate through"
+  value       = google_iam_workload_identity_pool_provider.github.name
+}

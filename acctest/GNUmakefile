@@ -73,8 +73,13 @@ env: auth init-gcp init-azure init-aws init-oci
 	done
 	@echo "Generated '$@' file"
 
-# Publish the env to a single GitHub Actions secret (ACCTEST_ENV) for CI.
+# Publish the env to a single GitHub Actions secret (ACCTEST_ENV) for CI, and
+# the workload identity provider CI signs in to GCP through to a repository
+# variable. The provider name is not a secret.
 .PHONY: push-github-secrets
 push-github-secrets: env
 	@echo "Pushing env to GitHub secret ACCTEST_ENV"
 	gh secret set ACCTEST_ENV < env
+	@echo "Pushing GitHub variable GCP_WORKLOAD_IDENTITY_PROVIDER"
+	gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER \
+		--body "$$(terraform -chdir=gcp output -raw github_workload_identity_provider)"

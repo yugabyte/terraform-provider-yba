@@ -156,9 +156,12 @@ progress on any branch, or it also deletes that run's resources.
 ## CI
 
 CI reads the env from the `ACCTEST_ENV` GitHub Actions secret (written to
-`acctest/env`, then sourced like a local run). There are no CI-specific tunnel
-steps: `make acctest` opens the IAP tunnel the same way it does locally, as the
-fixture service account inside that env. Publish/refresh the secret after
+`acctest/env`, then sourced like a local run). The job signs in to GCP as
+itself through workload identity federation, with no service account and no
+key: `acctest/gcp/github.tf` lets this repository's jobs open the IAP tunnel to
+the YBA VM and nothing else. `make acctest` then opens the tunnel the same way
+it does locally. Publish/refresh the secret, and the
+`GCP_WORKLOAD_IDENTITY_PROVIDER` variable the workflows sign in through, after
 re-applying a fixture:
 
 ```bash
