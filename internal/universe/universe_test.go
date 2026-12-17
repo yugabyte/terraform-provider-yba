@@ -53,7 +53,7 @@ func TestAccLong_Universe_GCP_UpdatePrimaryNodes(t *testing.T) {
 	rName := acctest.RandomName("gcp-universe")
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck: func() {
-			acctest.TestAccPreCheckGCP(t)
+			acctest.TestAccPreCheckGCPUniverse(t)
 			acctest.TestAccPreCheckCloudYBA(t, "GCP")
 			deleteLeftoverRelease(t, "GCP", tfManagedReleaseVersion)
 		},
@@ -127,7 +127,7 @@ func TestAccLong_Universe_GCP_PortEditKeepsUnmodeledPorts(t *testing.T) {
 	rName := acctest.RandomName("gcp-ports")
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck: func() {
-			acctest.TestAccPreCheckGCP(t)
+			acctest.TestAccPreCheckGCPUniverse(t)
 			acctest.TestAccPreCheckCloudYBA(t, "GCP")
 		},
 		ProviderFactories: acctest.ProviderFactories,
@@ -670,7 +670,7 @@ func universeConfigWithSoftwareVersion(
         			volume_size  = 375
         			storage_type = "%[5]s"
       			}
-				assign_public_ip              = true
+				assign_public_ip              = %[9]t
 				use_time_sync                 = true
 				enable_ysql                   = true
 				enable_node_to_node_encrypt   = true
@@ -689,7 +689,7 @@ func universeConfigWithSoftwareVersion(
   		communication_ports {}
 	}
 `, p, name, nodes, getUniverseInstanceType(p), getUniverseStorageType(p), extra,
-		softwareVersion, userIntentExtra)
+		softwareVersion, userIntentExtra, p != "gcp")
 }
 
 func getUniverseStorageType(p string) string {
@@ -726,12 +726,6 @@ func cloudProviderGCPConfig(name string) string {
 		description = "GCP region to run acceptance testing"
 	}
 
-	variable "GCP_CREDENTIALS" {
-		type        = string
-		sensitive   = true
-		description = "GCP service account credentials JSON"
-	}
-
 	variable "GCP_PROJECT_ID" {
 		type        = string
 		description = "GCP project ID"
@@ -742,24 +736,67 @@ func cloudProviderGCPConfig(name string) string {
 		description = "GCP shared subnet for universe nodes"
 	}
 
+	variable "GCP_IMAGE" {
+		type        = string
+		description = "GCP image for universe nodes"
+	}
+
+	variable "GCP_SSH_USER" {
+		type        = string
+		description = "OS Login user YBA logs in to universe nodes as"
+	}
+
+	variable "GCP_INSTANCE_TEMPLATE" {
+		type        = string
+		description = "Instance template that turns OS Login on for universe nodes"
+	}
+
+	variable "GCP_NODE_SSH_KEY_B64" {
+		type        = string
+		sensitive   = true
+		description = "Node SSH key already on the OS Login profile YBA logs in with"
+	}
+
 	resource "yba_cloud_provider" "gcp" {
   		code = "gcp"
   		name = "%s"
   		gcp_config_settings {
-  			network      = var.GCP_VPC_NETWORK
-  			use_host_vpc = false
-  			project_id   = var.GCP_PROJECT_ID
-  			credentials  = var.GCP_CREDENTIALS
+  			network              = var.GCP_VPC_NETWORK
+  			use_host_vpc         = false
+  			use_host_credentials = true
+  			project_id           = var.GCP_PROJECT_ID
+  		}
+  		image_bundles {
+  			name           = "x86"
+  			use_as_default = true
+  			details {
+  				arch            = "x86_64"
+  				global_yb_image = var.GCP_IMAGE
+  				ssh_user        = var.GCP_SSH_USER
+  				ssh_port        = 22
+  			}
   		}
   		regions {
-    		code = var.GCP_REGION
-    		name = var.GCP_REGION
+    		code              = var.GCP_REGION
+    		name              = var.GCP_REGION
+    		instance_template = var.GCP_INSTANCE_TEMPLATE
     		zones {
     			subnet = var.GCP_SUBNETWORK
     		}
   		}
   		ssh_port        = 22
   		air_gap_install = false
+
+  		# The fixture's key, already on the OS Login profile: YBA's per-node import
+  		# of a new key fails when the nodes of one universe import it at once.
+  		key_pair_name           = "tf-acctest-ybdb-node"
+  		ssh_private_key_content = base64decode(var.GCP_NODE_SSH_KEY_B64)
+
+  		# YBA never returns the private key, so a refresh reads it back empty and
+  		# would replace the provider under its universe.
+  		lifecycle {
+  			ignore_changes = [ssh_private_key_content]
+  		}
 	}
 `, name)
 }

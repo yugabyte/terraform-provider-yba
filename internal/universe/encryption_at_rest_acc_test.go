@@ -39,7 +39,7 @@ const (
 )
 
 func testAccPreCheckGCPEncryptionAtRest(t *testing.T) {
-	acctest.TestAccPreCheckGCP(t)
+	acctest.TestAccPreCheckGCPUniverse(t)
 	acctest.TestAccPreCheckCloudYBA(t, "GCP")
 	for _, v := range []string{envGCPEARLocationID, envGCPEARKeyRingID, envGCPEARCryptoKeyID} {
 		if os.Getenv(v) == "" {
@@ -244,7 +244,7 @@ func universeGcpConfigWithEAR(name string, numConfigs int, block string) string 
 		configs += fmt.Sprintf(`
 	resource "yba_gcp_ear_config" "%s" {
 %s		name          = "%s-ear-%d"
-		credentials   = var.GCP_CREDENTIALS
+		use_gcp_iam   = true
 		location_id   = var.GCP_EAR_LOCATION_ID
 		key_ring_id   = var.GCP_EAR_KEY_RING_ID
 		crypto_key_id = var.GCP_EAR_CRYPTO_KEY_ID

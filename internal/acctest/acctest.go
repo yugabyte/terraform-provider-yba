@@ -48,6 +48,9 @@ const (
 	testGCPRegion      = "TF_VAR_GCP_REGION"
 	testGCPSubnetwork  = "TF_VAR_GCP_SUBNETWORK"
 	testGCPImage       = "TF_VAR_GCP_IMAGE"
+	testGCPSSHUser     = "TF_VAR_GCP_SSH_USER"
+	testGCPTemplate    = "TF_VAR_GCP_INSTANCE_TEMPLATE"
+	testGCPNodeSSHKey  = "TF_VAR_GCP_NODE_SSH_KEY_B64"
 
 	// TF_VAR_* env variables for AWS - used by Terraform to populate variables
 	testAWSAccessKey       = "TF_VAR_AWS_ACCESS_KEY_ID"
@@ -287,6 +290,22 @@ func TestAccPreCheckGCP(t *testing.T) {
 			testGCPCredentials)
 	}
 	TestAccPreCheckGCPHostCredentials(t)
+}
+
+// TestAccPreCheckGCPUniverse skips unless the GCP fixture env, and the SSH user,
+// instance template and SSH key of its universe nodes, are set. Use it for
+// tests that create GCP universes through YBA's host credentials. The nodes run
+// OS Login, so YBA logs in to them as its own service account
+// (TF_VAR_GCP_SSH_USER), which it does only for a region with an instance
+// template (TF_VAR_GCP_INSTANCE_TEMPLATE), with a key already on that account's
+// OS Login profile (TF_VAR_GCP_NODE_SSH_KEY_B64).
+func TestAccPreCheckGCPUniverse(t *testing.T) {
+	TestAccPreCheckGCPHostCredentials(t)
+	for _, v := range []string{testGCPSSHUser, testGCPTemplate, testGCPNodeSSHKey} {
+		if os.Getenv(v) == "" {
+			t.Skipf("%s not set; skipping GCP universe acceptance tests", v)
+		}
+	}
 }
 
 // TestAccPreCheckGCPHostCredentials skips unless the GCP fixture env is set. Use

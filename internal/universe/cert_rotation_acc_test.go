@@ -76,7 +76,7 @@ func TestAccLong_Universe_GCP_CertRotation(t *testing.T) {
 
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck: func() {
-			acctest.TestAccPreCheckGCP(t)
+			acctest.TestAccPreCheckGCPUniverse(t)
 			acctest.TestAccPreCheckCloudYBA(t, "GCP")
 		},
 		ProviderFactories: acctest.ProviderFactories,
@@ -275,7 +275,7 @@ func certRotationUniverseConfig(name, certResources, universeCertAttrs string) s
 					volume_size  = 375
 					storage_type = "%s"
 				}
-				assign_public_ip              = true
+				assign_public_ip              = false
 				use_time_sync                 = true
 				enable_ysql                   = true
 				enable_node_to_node_encrypt   = true
