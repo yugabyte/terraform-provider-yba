@@ -268,17 +268,32 @@ func SetupGCPCredentialsFile() (func(), error) {
 	return func() { _ = os.Remove(path) }, nil
 }
 
-// TestAccPreCheckGCP Preflight checks for GCP acceptance tests
+// gcpFixtureVars is the GCP fixture topology, exported by acctest/gcp. It holds
+// no credential.
+var gcpFixtureVars = []string{
+	testGCPProject,
+	testGCPVPCNetwork,
+	testGCPRegion,
+	testGCPSubnetwork,
+	testGCPImage,
+}
+
+// TestAccPreCheckGCP skips unless the GCP fixture env and a service account key
+// (TF_VAR_GCP_CREDENTIALS) are set. Use it for tests of the key path. The
+// acctest/gcp fixture has no key, so these tests skip against it.
 func TestAccPreCheckGCP(t *testing.T) {
-	requiredVars := []string{
-		testGCPCredentials,
-		testGCPProject,
-		testGCPVPCNetwork,
-		testGCPRegion,
-		testGCPSubnetwork,
-		testGCPImage,
+	if os.Getenv(testGCPCredentials) == "" {
+		t.Skipf("%s not set; skipping GCP acceptance tests that need a service account key",
+			testGCPCredentials)
 	}
-	for _, v := range requiredVars {
+	TestAccPreCheckGCPHostCredentials(t)
+}
+
+// TestAccPreCheckGCPHostCredentials skips unless the GCP fixture env is set. Use
+// it for tests that reach GCP as the YBA host's own service account
+// (use_host_credentials, use_gcp_iam), which need no key.
+func TestAccPreCheckGCPHostCredentials(t *testing.T) {
+	for _, v := range gcpFixtureVars {
 		if os.Getenv(v) == "" {
 			t.Skipf("%s not set; skipping GCP acceptance tests", v)
 		}

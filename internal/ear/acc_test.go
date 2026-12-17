@@ -33,9 +33,9 @@ import (
 )
 
 // The GCP EAR tests point at a pre-existing key ring and crypto key so no test
-// run creates KMS resources in the project. The service account behind
-// TF_VAR_GCP_CREDENTIALS must hold the Cloud KMS permissions YBA checks at
-// create time.
+// run creates KMS resources in the project. The service account YBA
+// authenticates as, the key in TF_VAR_GCP_CREDENTIALS or the YBA host's own,
+// must hold the Cloud KMS permissions YBA checks at create time.
 const (
 	envGCPEARLocationID  = "TF_VAR_GCP_EAR_LOCATION_ID"
 	envGCPEARKeyRingID   = "TF_VAR_GCP_EAR_KEY_RING_ID"
@@ -46,11 +46,21 @@ func testAccPreCheckGCPEAR(t *testing.T) {
 	// EAR configs live on the GCP fixture YBA, where the universe tests can
 	// attach them.
 	acctest.TestAccPreCheckCloudYBA(t, "GCP")
-	for _, v := range []string{"TF_VAR_GCP_CREDENTIALS", envGCPEARLocationID,
-		envGCPEARKeyRingID, envGCPEARCryptoKeyID} {
+	for _, v := range []string{envGCPEARLocationID, envGCPEARKeyRingID,
+		envGCPEARCryptoKeyID} {
 		if os.Getenv(v) == "" {
 			t.Skipf("%s not set; skipping GCP encryption at rest acceptance tests", v)
 		}
+	}
+}
+
+// testAccPreCheckGCPEARKey also skips unless a service account key is set, for
+// the test of the key path. The acctest/gcp fixture has none.
+func testAccPreCheckGCPEARKey(t *testing.T) {
+	testAccPreCheckGCPEAR(t)
+	if os.Getenv("TF_VAR_GCP_CREDENTIALS") == "" {
+		t.Skip("TF_VAR_GCP_CREDENTIALS not set; skipping the GCP encryption at rest " +
+			"test of the key path")
 	}
 }
 
@@ -59,7 +69,7 @@ func TestAccGCPEARConfig_ServiceAccount(t *testing.T) {
 	res := "yba_gcp_ear_config.test"
 
 	resource.ParallelTest(t, resource.TestCase{
-		PreCheck:          func() { testAccPreCheckGCPEAR(t) },
+		PreCheck:          func() { testAccPreCheckGCPEARKey(t) },
 		ProviderFactories: acctest.ProviderFactories,
 		CheckDestroy:      testAccCheckEARConfigDestroy("GCP"),
 		Steps: append(append([]resource.TestStep{

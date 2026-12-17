@@ -30,7 +30,7 @@ func TestAccGCSStorageConfig_Basic(t *testing.T) {
 	rName := acctest.RandomName("gcs")
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:          func() { testAccPreCheckGCS(t) },
+		PreCheck:          func() { testAccPreCheckGCSCredentials(t) },
 		ProviderFactories: acctest.ProviderFactories,
 		CheckDestroy:      testAccCheckStorageConfigDestroy,
 		Steps: []resource.TestStep{
@@ -57,7 +57,6 @@ func TestAccGCSStorageConfig_IAM(t *testing.T) {
 
 	resource.Test(t, resource.TestCase{
 		// use_gcp_iam makes YBA reach GCS with the YBA host's own service account.
-		// testAccPreCheckGCS already targets the GCP fixture YBA.
 		PreCheck:          func() { testAccPreCheckGCS(t) },
 		ProviderFactories: acctest.ProviderFactories,
 		CheckDestroy:      testAccCheckStorageConfigDestroy,
@@ -89,14 +88,14 @@ func TestAccGCSStorageConfig_Update(t *testing.T) {
 		CheckDestroy:      testAccCheckStorageConfigDestroy,
 		Steps: []resource.TestStep{
 			{
-				Config: testAccGCSStorageConfigWithCredentials(rName),
+				Config: testAccGCSStorageConfigWithIAM(rName),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckStorageConfigExists("yba_gcs_storage_config.test"),
 					resource.TestCheckResourceAttr("yba_gcs_storage_config.test", "name", rName),
 				),
 			},
 			{
-				Config: testAccGCSStorageConfigWithCredentials(rNameUpdated),
+				Config: testAccGCSStorageConfigWithIAM(rNameUpdated),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckStorageConfigExists("yba_gcs_storage_config.test"),
 					resource.TestCheckResourceAttr(
@@ -110,19 +109,25 @@ func TestAccGCSStorageConfig_Update(t *testing.T) {
 	})
 }
 
+// testAccPreCheckGCS skips unless the GCP fixture YBA and its backup bucket are
+// set. With use_gcp_iam, YBA reaches the bucket as its host's service account,
+// so no key is needed.
 func testAccPreCheckGCS(t *testing.T) {
 	// GCS storage configs run against the GCP fixture YBA.
 	acctest.TestAccPreCheckCloudYBA(t, "GCP")
 
-	requiredVars := []string{
-		"TF_VAR_GCS_BACKUP_LOCATION",
-		"TF_VAR_GCP_CREDENTIALS",
+	if os.Getenv("TF_VAR_GCS_BACKUP_LOCATION") == "" {
+		t.Skip("TF_VAR_GCS_BACKUP_LOCATION not set; skipping GCS storage config acceptance tests")
 	}
+}
 
-	for _, v := range requiredVars {
-		if os.Getenv(v) == "" {
-			t.Skipf("%s not set; skipping GCS storage config acceptance tests", v)
-		}
+// testAccPreCheckGCSCredentials also skips unless a service account key is
+// set, for tests of the key path. The acctest/gcp fixture has none.
+func testAccPreCheckGCSCredentials(t *testing.T) {
+	testAccPreCheckGCS(t)
+
+	if os.Getenv("TF_VAR_GCP_CREDENTIALS") == "" {
+		t.Skip("TF_VAR_GCP_CREDENTIALS not set; skipping GCS storage config tests of the key path")
 	}
 }
 
