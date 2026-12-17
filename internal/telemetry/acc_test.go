@@ -357,8 +357,12 @@ data "yba_provider_key" "key" {
   provider_id = yba_cloud_provider.gcp.id
 }
 
+# deployment_type reads YBA's release list without refreshing it. A refresh
+# makes YBA re-copy its YB Controller packages, which fails any universe that
+# uploads one to a node at that moment, in parallel tests.
 data "yba_release_version" "release_version" {
-  depends_on = [data.yba_provider_key.key]
+  deployment_type = "x86_64"
+  depends_on      = [data.yba_provider_key.key]
 }
 
 resource "yba_universe" "gcp" {

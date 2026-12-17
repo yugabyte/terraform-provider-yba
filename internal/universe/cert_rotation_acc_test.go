@@ -247,7 +247,9 @@ func certRotationUniverseConfig(name, certResources, universeCertAttrs string) s
 		provider_id = yba_cloud_provider.gcp.id
 	}
 
+	# Without a refresh, see universeConfigWithSoftwareVersion.
 	data "yba_release_version" "release_version" {
+		deployment_type = "x86_64"
 		depends_on = [
 			data.yba_provider_key.gcp_key
 		]
