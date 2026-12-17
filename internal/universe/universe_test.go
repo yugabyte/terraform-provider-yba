@@ -479,6 +479,11 @@ const tfManagedReleaseExpr = "yba_ybdb_release.gcp.version"
 // yba_ybdb_release registered and the universe on softwareVersion, with
 // finalize = true, an empty per_process block, and a per_az entry with no flags.
 // The nodes download package_url themselves.
+//
+// YSQL is off: the out-of-band upgrade goes from tfManagedReleaseVersion to the
+// fixture's build, and from 2.33 on that crosses a PostgreSQL major version
+// (15 to 19), which a rolling upgrade cannot do. YSQL would never come back on
+// the first upgraded tserver.
 func universeGcpConfigWithTFRelease(name string, nodes int, softwareVersion string) string {
 	return acctest.YBAProviderBlock("GCP") + cloudProviderGCPConfig(name+"-provider") +
 		fmt.Sprintf(`
@@ -492,7 +497,7 @@ func universeGcpConfigWithTFRelease(name string, nodes int, softwareVersion stri
 		}
 	}
 `, tfManagedReleaseVersion, tfManagedReleaseURL) +
-		universeConfigWithSoftwareVersion("gcp", name, nodes, `
+		strings.Replace(universeConfigWithSoftwareVersion("gcp", name, nodes, `
   		db_version_upgrade_options {
   			finalize = true
   		}
@@ -505,7 +510,8 @@ func universeGcpConfigWithTFRelease(name string, nodes int, softwareVersion stri
 					per_az {
 						az_uuid = yba_cloud_provider.gcp.regions[0].zones[0].uuid
 					}
-				}`, softwareVersion)
+				}`, softwareVersion), "enable_ysql                   = true",
+			"enable_ysql                   = false", 1)
 }
 
 // upgradeUniverseOutOfBand upgrades the universe to the fixture's own build
