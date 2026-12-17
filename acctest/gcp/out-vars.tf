@@ -21,12 +21,15 @@
 # which flake under test-suite connection churn (see that script). The key is
 # the fixture keypair the installer already uses (tls_private_key.yba); it
 # lives in the remote state either way — this line only transports it to CI
-# through the ACCTEST_ENV secret, next to the SA key and API token it already
-# holds. Base64 keeps the env one line per key.
+# through the ACCTEST_ENV secret, next to the API token it already holds.
+# Base64 keeps the env one line per key.
+#
+# There is no TF_VAR_GCP_CREDENTIALS: the fixture has no service account key.
+# Tests reach GCP through YBA's host credentials, and the tests of the key path
+# skip.
 
 locals {
   test_env = <<-EOT
-    TF_VAR_GCP_CREDENTIALS='${jsonencode(jsondecode(base64decode(google_service_account_key.yba.private_key)))}'
     TF_VAR_GCP_PROJECT_ID='${var.gcp_project_id}'
     TF_VAR_GCP_VPC_NETWORK='${google_compute_network.main.name}'
     TF_VAR_GCP_REGION='${var.gcp_region}'
@@ -56,7 +59,7 @@ locals {
 output "test_env" {
   description = "Acceptance-test env (TF_VAR_GCP_*, YBA endpoint) as KEY='value' lines."
   value       = local.test_env
-  sensitive   = true # contains GCP_CREDENTIALS, YBA API tokens, the YBA VM SSH key and Vault credentials
+  sensitive   = true # contains the YBA API token, the YBA VM SSH key and Vault credentials
 }
 
 output "yba_url" {
