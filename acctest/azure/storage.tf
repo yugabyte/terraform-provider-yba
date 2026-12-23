@@ -57,8 +57,8 @@ data "azurerm_storage_account_sas" "backups" {
     file  = false
   }
 
-  start  = "2026-01-01T00:00:00Z"
-  expiry = "2027-01-01T00:00:00Z"
+  start  = "2026-12-01T00:00:00Z"
+  expiry = "2028-01-01T00:00:00Z"
 
   permissions {
     read    = true
