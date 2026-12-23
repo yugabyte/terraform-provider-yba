@@ -56,9 +56,9 @@ variable "ybdb_subnet_cidrs" {
   }
 }
 
-variable "operator_cidr_ranges" {
-  description = "CIDR ranges for operator access (SSH, YBA UI, debugging)."
-  type        = list(string)
+variable "bastion_subnet_cidr" {
+  description = "CIDR range for the Azure Bastion subnet, /26 or larger."
+  type        = string
 }
 
 # --- YBA VM + install (yba.tf) ---

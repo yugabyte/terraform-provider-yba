@@ -8,7 +8,13 @@
 # Mirrors acctest/gcp.
 
 locals {
-  yba_ssh_host = azurerm_public_ip.yba.ip_address
+  # The YBA VM has no public address. acctest/with-yba-tunnel.sh maps
+  # 9445 -> VM:443 and (with -s azure, used by the apply-azure/destroy-azure
+  # targets) 2224 -> VM:22. Each cloud has its own local ports, so one test run
+  # holds all the tunnels.
+  yba_ssh_host = "127.0.0.1"
+  yba_ssh_port = 2224
+  yba_api_host = "127.0.0.1:9445"
 }
 
 # Dedicated SSH keypair for the standing YBA VM, generated once and kept in the
@@ -23,17 +29,6 @@ resource "tls_private_key" "yba" {
   rsa_bits  = 4096
 }
 
-# Static public IP for the YBA VM: a stable address for the installer (SSH) and
-# the UI/API. Exposed as TF_VAR_AZURE_YBA_HOST.
-resource "azurerm_public_ip" "yba" {
-  name                = "${var.prefix}-yba"
-  location            = azurerm_resource_group.main.location
-  resource_group_name = azurerm_resource_group.main.name
-  allocation_method   = "Static"
-  sku                 = "Standard"
-  tags                = var.tags
-}
-
 resource "azurerm_network_interface" "yba" {
   name                = "${var.prefix}-yba"
   location            = azurerm_resource_group.main.location
@@ -44,7 +39,6 @@ resource "azurerm_network_interface" "yba" {
     name                          = "primary"
     subnet_id                     = azurerm_subnet.yba.id
     private_ip_address_allocation = "Dynamic"
-    public_ip_address_id          = azurerm_public_ip.yba.id
   }
 }
 
@@ -127,6 +121,7 @@ resource "yba_installer" "install" {
   provider = yba.bootstrap
 
   ssh_host_ip               = local.yba_ssh_host
+  ssh_port                  = local.yba_ssh_port
   ssh_user                  = var.yba_admin_user
   ssh_private_key           = tls_private_key.yba.private_key_openssh
   yba_license_file          = "${path.module}/../../yugabyte_anywhere.lic"
@@ -135,13 +130,35 @@ resource "yba_installer" "install" {
   host_os                   = "linux"
   host_architecture         = "x86_64"
 
-  # The VM is an implicit dependency (via ssh_host_ip), but the data-disk
-  # attachment and NSG that opens SSH/443 are not — without this the installer
-  # can start before the disk is mounted or the firewall exists and fail.
+  # ssh_host_ip is tunnel-local, so nothing here implicitly depends on the VM,
+  # its data disk, the Bastion host that the tunnel goes through, or the NAT
+  # gateway that the install downloads YBA over.
   depends_on = [
+    azurerm_linux_virtual_machine.yba,
     azurerm_virtual_machine_data_disk_attachment.data,
+    azurerm_bastion_host.main,
     azurerm_subnet_network_security_group_association.yba,
+    azurerm_subnet_nat_gateway_association.yba,
+    azurerm_nat_gateway_public_ip_association.main,
   ]
+
+  lifecycle {
+    # ssh_host_ip stays the same across VM replacement, so nothing here would
+    # change and terraform would keep this install record for a bare host.
+    replace_triggered_by = [azurerm_linux_virtual_machine.yba.id]
+  }
+}
+
+# The tunnel may reconnect while YBA starts, and the provider's API connection is
+# one-shot, so wait until the API answers. See acctest/gcp/yba.tf.
+resource "terraform_data" "wait_for_yba_api" {
+  triggers_replace = yba_installer.install.id
+
+  provisioner "local-exec" {
+    command = "for i in $(seq 1 60); do curl -sk -o /dev/null https://${local.yba_api_host}/ && exit 0; sleep 5; done; echo 'YBA API never answered on ${local.yba_api_host}' >&2; exit 1"
+  }
+
+  depends_on = [yba_installer.install]
 }
 
 # Register the initial superuser; exposes the API token (published as
@@ -158,7 +175,7 @@ resource "yba_customer_resource" "customer" {
     ignore_changes = [password]
   }
 
-  depends_on = [yba_installer.install]
+  depends_on = [terraform_data.wait_for_yba_api]
 }
 
 # Custom hooks are off by default in YBA. The long-tier universe configs attach

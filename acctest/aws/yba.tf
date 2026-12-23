@@ -8,7 +8,13 @@
 # Mirrors acctest/gcp and acctest/azure.
 
 locals {
-  yba_ssh_host = aws_eip.yba.public_ip
+  # The YBA VM has no public address. acctest/with-yba-tunnel.sh maps
+  # 9444 -> VM:443 and (with -s aws, used by the apply-aws/destroy-aws targets)
+  # 2223 -> VM:22. Each cloud has its own local ports, so one test run holds all
+  # the tunnels.
+  yba_ssh_host = "127.0.0.1"
+  yba_ssh_port = 2223
+  yba_api_host = "127.0.0.1:9444"
 }
 
 # Dedicated SSH keypair for the standing YBA VM, generated once and kept in the
@@ -81,14 +87,6 @@ resource "aws_key_pair" "yba" {
   public_key = tls_private_key.yba.public_key_openssh
 }
 
-# Stable public IP for the YBA VM: a fixed address for the installer (SSH) and
-# the UI/API. Exposed as TF_VAR_AWS_YBA_HOST.
-resource "aws_eip" "yba" {
-  domain = "vpc"
-
-  tags = { Name = "${var.prefix}-yba" }
-}
-
 # Persistent state for YBA, mounted at /opt/yugabyte/data by the user-data
 # script. Kept on a separate volume as in byoc-setup. Must be in the VM's AZ.
 resource "aws_ebs_volume" "data" {
@@ -128,11 +126,6 @@ resource "aws_volume_attachment" "data" {
   instance_id = aws_instance.yba.id
 }
 
-resource "aws_eip_association" "yba" {
-  instance_id   = aws_instance.yba.id
-  allocation_id = aws_eip.yba.id
-}
-
 # Randomly generated password for the initial YBA superuser.
 resource "random_password" "customer" {
   length           = 16
@@ -151,6 +144,7 @@ resource "yba_installer" "install" {
   provider = yba.bootstrap
 
   ssh_host_ip               = local.yba_ssh_host
+  ssh_port                  = local.yba_ssh_port
   ssh_user                  = var.yba_admin_user
   ssh_private_key           = tls_private_key.yba.private_key_openssh
   yba_license_file          = "${path.module}/../../yugabyte_anywhere.lic"
@@ -159,25 +153,35 @@ resource "yba_installer" "install" {
   host_os                   = "linux"
   host_architecture         = "x86_64"
 
-  # The instance is an implicit dependency (via ssh_host_ip → EIP), but the data
-  # volume, the EIP association that makes that address routable, the SG that
-  # opens SSH/443, and the route to the internet are not — without these the
-  # installer can start before the disk is mounted or the host is reachable and
-  # fail.
+  # ssh_host_ip is tunnel-local, so nothing here implicitly depends on the
+  # instance, its data volume, the endpoint that the tunnel goes through, or the
+  # NAT route that the install downloads YBA over.
   depends_on = [
+    aws_instance.yba,
     aws_volume_attachment.data,
-    aws_eip_association.yba,
-    aws_security_group.main,
+    aws_ec2_instance_connect_endpoint.main,
     aws_route_table_association.yba,
   ]
 
   lifecycle {
-    # The EIP keeps ssh_host_ip stable across VM replacement (e.g. a
+    # ssh_host_ip stays the same across VM replacement (e.g. a
     # most_recent AMI bump), so no input here changes and terraform would
     # keep this stale install record for a bare host. Retie the install to
     # the instance itself.
     replace_triggered_by = [aws_instance.yba.id]
   }
+}
+
+# The tunnel may reconnect while YBA starts, and the provider's API connection is
+# one-shot, so wait until the API answers. See acctest/gcp/yba.tf.
+resource "terraform_data" "wait_for_yba_api" {
+  triggers_replace = yba_installer.install.id
+
+  provisioner "local-exec" {
+    command = "for i in $(seq 1 60); do curl -sk -o /dev/null https://${local.yba_api_host}/ && exit 0; sleep 5; done; echo 'YBA API never answered on ${local.yba_api_host}' >&2; exit 1"
+  }
+
+  depends_on = [yba_installer.install]
 }
 
 # Register the initial superuser; exposes the API token (published as
@@ -194,7 +198,7 @@ resource "yba_customer_resource" "customer" {
     ignore_changes = [password]
   }
 
-  depends_on = [yba_installer.install]
+  depends_on = [terraform_data.wait_for_yba_api]
 }
 
 # Custom hooks are off by default in YBA. The long-tier universe configs attach

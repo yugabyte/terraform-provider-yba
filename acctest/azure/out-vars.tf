@@ -11,6 +11,9 @@
 # resource ID) — see internal/provider/azure/resource_azure_provider.go ("Virtual
 # network name", "Subnet for this zone") — so the VNet/subnet vars are names. The
 # subscription/RG/tenant/client values are what YBA uses to authenticate the SP.
+#
+# The YBA endpoint is tunnel-local: the VM has no public address. with-yba-tunnel.sh
+# opens the tunnel with the same service principal and AZURE_YBA_SSH_*.
 
 locals {
   backup_location = "https://${azurerm_storage_account.backups.name}.blob.core.windows.net/${azurerm_storage_container.backups.name}"
@@ -33,8 +36,10 @@ locals {
     TF_VAR_AZURE_EAR_VAULT_URL='${azurerm_key_vault.ear.vault_uri}'
     TF_VAR_AZURE_EAR_KEY_NAME='${azurerm_key_vault_key.ear.name}'
     TF_VAR_AZURE_YBA_IDENTITY_CLIENT_ID='${azurerm_user_assigned_identity.yba.client_id}'
-    TF_VAR_AZURE_YBA_HOST='${azurerm_public_ip.yba.ip_address}'
+    TF_VAR_AZURE_YBA_HOST='${local.yba_api_host}'
     TF_VAR_AZURE_YBA_API_KEY='${yba_customer_resource.customer.api_token}'
+    AZURE_YBA_SSH_USER='${var.yba_admin_user}'
+    AZURE_YBA_SSH_PRIVATE_KEY_B64='${base64encode(tls_private_key.yba.private_key_openssh)}'
     AZURE_SUBSCRIPTION_ID='${var.azure_subscription_id}'
     AZURE_TENANT_ID='${var.azure_tenant_id}'
     AZURE_RG='${azurerm_resource_group.main.name}'
@@ -47,11 +52,12 @@ locals {
 output "test_env" {
   description = "Acceptance-test env (TF_VAR_AZURE_*) as KEY='value' lines."
   value       = local.test_env
-  sensitive   = true # contains AZURE_CLIENT_SECRET, AZURE_SAS_TOKEN and the YBA API key
+  sensitive   = true # contains AZURE_CLIENT_SECRET, AZURE_SAS_TOKEN, the YBA API key and the YBA VM SSH key
 }
 
 output "yba_url" {
-  value = "https://${azurerm_public_ip.yba.ip_address}"
+  description = "YBA UI/API endpoint; reachable only while a tunnel is up (acctest/with-yba-tunnel.sh)."
+  value       = "https://${local.yba_api_host}"
 }
 
 output "yba_username" {
@@ -62,5 +68,13 @@ output "yba_username" {
 output "yba_password" {
   description = "Password of the initial YBA superuser."
   value       = random_password.customer.result
+  sensitive   = true
+}
+
+# with-yba-tunnel.sh -s azure reads it to open the tunnel during an apply or a
+# destroy, before there is an acctest/env.
+output "yba_ssh_private_key_b64" {
+  description = "Private SSH key of the YBA VM, base64-encoded."
+  value       = base64encode(tls_private_key.yba.private_key_openssh)
   sensitive   = true
 }
