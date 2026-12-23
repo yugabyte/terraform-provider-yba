@@ -286,11 +286,6 @@ variable "GCP_REGION" {
   type = string
 }
 
-variable "GCP_CREDENTIALS" {
-  type      = string
-  sensitive = true
-}
-
 variable "GCP_PROJECT_ID" {
   type = string
 }
@@ -299,32 +294,75 @@ variable "GCP_SUBNETWORK" {
   type = string
 }
 
+variable "GCP_IMAGE" {
+  type = string
+}
+
+variable "GCP_SSH_USER" {
+  type = string
+}
+
+variable "GCP_INSTANCE_TEMPLATE" {
+  type = string
+}
+
+variable "GCP_NODE_SSH_KEY_B64" {
+  type      = string
+  sensitive = true
+}
+
 resource "yba_cloud_provider" "gcp" {
   code = "gcp"
   name = "%s-cp"
   gcp_config_settings {
-    network      = var.GCP_VPC_NETWORK
-    use_host_vpc = false
-    project_id   = var.GCP_PROJECT_ID
-    credentials  = var.GCP_CREDENTIALS
+    network              = var.GCP_VPC_NETWORK
+    use_host_vpc         = false
+    use_host_credentials = true
+    project_id           = var.GCP_PROJECT_ID
+  }
+  image_bundles {
+    name           = "x86"
+    use_as_default = true
+    details {
+      arch            = "x86_64"
+      global_yb_image = var.GCP_IMAGE
+      ssh_user        = var.GCP_SSH_USER
+      ssh_port        = 22
+    }
   }
   regions {
-    code = var.GCP_REGION
-    name = var.GCP_REGION
+    code              = var.GCP_REGION
+    name              = var.GCP_REGION
+    instance_template = var.GCP_INSTANCE_TEMPLATE
     zones {
       subnet = var.GCP_SUBNETWORK
     }
   }
   ssh_port        = 22
   air_gap_install = false
+
+  # The fixture's key, already on the OS Login profile: YBA's per-node import
+  # of a new key fails when the nodes of one universe import it at once.
+  key_pair_name           = "tf-acctest-ybdb-node"
+  ssh_private_key_content = base64decode(var.GCP_NODE_SSH_KEY_B64)
+
+  # YBA never returns the private key, so a refresh reads it back empty and
+  # would replace the provider under its universe.
+  lifecycle {
+    ignore_changes = [ssh_private_key_content]
+  }
 }
 
 data "yba_provider_key" "key" {
   provider_id = yba_cloud_provider.gcp.id
 }
 
+# deployment_type reads YBA's release list without refreshing it. A refresh
+# makes YBA re-copy its YB Controller packages, which fails any universe that
+# uploads one to a node at that moment, in parallel tests.
 data "yba_release_version" "release_version" {
-  depends_on = [data.yba_provider_key.key]
+  deployment_type = "x86_64"
+  depends_on      = [data.yba_provider_key.key]
 }
 
 resource "yba_universe" "gcp" {
@@ -342,7 +380,7 @@ resource "yba_universe" "gcp" {
         volume_size  = 375
         storage_type = "Persistent"
       }
-      assign_public_ip              = true
+      assign_public_ip              = false
       use_time_sync                 = true
       enable_ysql                   = true
       enable_node_to_node_encrypt   = true
@@ -379,7 +417,7 @@ func TestAccLong_UniverseTelemetryConfig_GCP(t *testing.T) {
 	resource.Test(t, resource.TestCase{
 		PreCheck: func() {
 			acctest.TestAccPreCheck(t)
-			acctest.TestAccPreCheckGCP(t)
+			acctest.TestAccPreCheckGCPUniverse(t)
 			enableTelemetryFlags(t)
 		},
 		ProviderFactories: acctest.ProviderFactories,

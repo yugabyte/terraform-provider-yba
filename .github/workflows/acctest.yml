@@ -17,14 +17,15 @@ jobs:
   # The test env comes from the ACCTEST_ENV secret and runs against the
   # standing fixture, which is kept running out of band. The standing YBA has
   # no direct ingress: `make acctest` itself opens the IAP tunnel
-  # (acctest/with-yba-tunnel.sh) as the fixture service account from the env —
-  # the same path a local run uses.
+  # (acctest/with-yba-tunnel.sh) as the job's federated identity — the same
+  # path a local run takes with the developer's gcloud login.
   acctest:
     name: Acceptance Tests
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
       contents: read
+      id-token: write # workload identity federation, for the IAP tunnel
     # Fork PRs under pull_request_target would run untrusted code with our
     # secrets — skip them (fork is null on push/dispatch).
     if: github.event.pull_request.head.repo.fork != true
@@ -59,6 +60,26 @@ jobs:
           printf '%s' "$ACCTEST_ENV" > acctest/env
         env:
           ACCTEST_ENV: ${{ secrets.ACCTEST_ENV }}
+
+      # Signs in as the job itself, with no service account and no key. The
+      # job's identity may open the IAP tunnel to the standing YBA and nothing
+      # else, see acctest/gcp/github.tf. The variable is set by
+      # `make -C acctest push-github-secrets`. Not exported to later steps:
+      # the credentials file carries the job's OIDC request token, and tests
+      # that fall back to GOOGLE_APPLICATION_CREDENTIALS would hand it to YBA.
+      - name: Authenticate to Google Cloud
+        id: gcp-auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          export_environment_variables: false
+
+      # gcloud alone holds the login. with-yba-tunnel.sh uses it to open the
+      # tunnel, and the tests never see it.
+      - name: Log in gcloud
+        run: gcloud auth login --cred-file="$GCP_CREDENTIALS_FILE" --quiet
+        env:
+          GCP_CREDENTIALS_FILE: ${{ steps.gcp-auth.outputs.credentials_file_path }}
 
       - name: Install gotestsum
         run: make gotestsum-install

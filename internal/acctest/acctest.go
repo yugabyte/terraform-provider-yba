@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -48,6 +49,9 @@ const (
 	testGCPRegion      = "TF_VAR_GCP_REGION"
 	testGCPSubnetwork  = "TF_VAR_GCP_SUBNETWORK"
 	testGCPImage       = "TF_VAR_GCP_IMAGE"
+	testGCPSSHUser     = "TF_VAR_GCP_SSH_USER"
+	testGCPTemplate    = "TF_VAR_GCP_INSTANCE_TEMPLATE"
+	testGCPNodeSSHKey  = "TF_VAR_GCP_NODE_SSH_KEY_B64"
 
 	// TF_VAR_* env variables for AWS - used by Terraform to populate variables
 	testAWSAccessKey       = "TF_VAR_AWS_ACCESS_KEY_ID"
@@ -268,17 +272,71 @@ func SetupGCPCredentialsFile() (func(), error) {
 	return func() { _ = os.Remove(path) }, nil
 }
 
-// TestAccPreCheckGCP Preflight checks for GCP acceptance tests
+// gcpFixtureVars is the GCP fixture topology, exported by acctest/gcp. It holds
+// no credential.
+var gcpFixtureVars = []string{
+	testGCPProject,
+	testGCPVPCNetwork,
+	testGCPRegion,
+	testGCPSubnetwork,
+	testGCPImage,
+}
+
+// TestAccPreCheckGCP skips unless the GCP fixture env and a service account key
+// (TF_VAR_GCP_CREDENTIALS) are set. Use it for tests of the key path. The
+// acctest/gcp fixture has no key, so these tests skip against it.
 func TestAccPreCheckGCP(t *testing.T) {
-	requiredVars := []string{
-		testGCPCredentials,
-		testGCPProject,
-		testGCPVPCNetwork,
-		testGCPRegion,
-		testGCPSubnetwork,
-		testGCPImage,
+	if os.Getenv(testGCPCredentials) == "" {
+		t.Skipf("%s not set; skipping GCP acceptance tests that need a service account key",
+			testGCPCredentials)
 	}
-	for _, v := range requiredVars {
+	TestAccPreCheckGCPHostCredentials(t)
+}
+
+// TestAccPreCheckGCPUniverse skips unless the GCP fixture env, and the SSH user,
+// instance template and SSH key of its universe nodes, are set. Use it for
+// tests that create GCP universes through YBA's host credentials. The nodes run
+// OS Login, so YBA logs in to them as its own service account
+// (TF_VAR_GCP_SSH_USER), which it does only for a region with an instance
+// template (TF_VAR_GCP_INSTANCE_TEMPLATE), with a key already on that account's
+// OS Login profile (TF_VAR_GCP_NODE_SSH_KEY_B64).
+func TestAccPreCheckGCPUniverse(t *testing.T) {
+	TestAccPreCheckGCPHostCredentials(t)
+	for _, v := range []string{testGCPSSHUser, testGCPTemplate, testGCPNodeSSHKey} {
+		if os.Getenv(v) == "" {
+			t.Skipf("%s not set; skipping GCP universe acceptance tests", v)
+		}
+	}
+}
+
+// TestAccPreCheckGoogleADC skips unless Google Application Default Credentials
+// are available to the test process: GOOGLE_APPLICATION_CREDENTIALS, or the
+// file `gcloud auth application-default login` writes. Use it for tests whose
+// config creates Google resources itself through the google provider. CI keeps
+// its federated login out of the test process, so these tests run locally.
+func TestAccPreCheckGoogleADC(t *testing.T) {
+	if os.Getenv(googleAppCredsEnv) != "" {
+		return
+	}
+	dir := os.Getenv("CLOUDSDK_CONFIG")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			t.Skipf("no Google Application Default Credentials: %v", err)
+		}
+		dir = filepath.Join(home, ".config", "gcloud")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "application_default_credentials.json")); err != nil {
+		t.Skip("no Google Application Default Credentials; skipping a test that " +
+			"creates Google resources itself")
+	}
+}
+
+// TestAccPreCheckGCPHostCredentials skips unless the GCP fixture env is set. Use
+// it for tests that reach GCP as the YBA host's own service account
+// (use_host_credentials, use_gcp_iam), which need no key.
+func TestAccPreCheckGCPHostCredentials(t *testing.T) {
+	for _, v := range gcpFixtureVars {
 		if os.Getenv(v) == "" {
 			t.Skipf("%s not set; skipping GCP acceptance tests", v)
 		}
