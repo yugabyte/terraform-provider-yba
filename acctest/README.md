@@ -25,20 +25,28 @@ Terraform state the first time, then runs every `TestAcc*` (skipping the long
 tier, `TestAccLong*`). Re-run `make acctest` as often as you like. To run the
 long tier (multi-node universe deploys, ~15 min each): `make acctest-long`.
 
-The standing YBA VM has **no direct internet ingress** — every connection
-(UI, API, SSH) goes through an [IAP TCP forwarding](https://cloud.google.com/iap/docs/using-tcp-forwarding)
-tunnel, which authenticates callers with IAM before any packet reaches the VM.
-The env's YBA endpoints are therefore `127.0.0.1:9443`, and `make acctest`
-opens the tunnel itself (`acctest/with-yba-tunnel.sh`, the same path CI and
-the fixture targets use) as your gcloud login, which needs
-`roles/iap.tunnelResourceAccessor` (or owner) on `byoc-dev`. No extra terminal
-is needed. Test runs carry the API leg as one
-multiplexed SSH connection over the relay (the fixture SSH key rides in the
-env), so the suite's per-process connection churn never hits the relay's
-per-connection handshake, which flakes under burst. To browse the UI, hold a
-tunnel open with:
+The standing GCP, AWS and Azure YBA VMs have **no public address and no direct
+internet ingress**. Every connection (UI, API, SSH) goes through a tunnel that
+the cloud authenticates with IAM before any packet reaches the VM:
+
+| Cloud | Tunnel | YBA endpoint |
+| ----- | ------ | ------------ |
+| GCP   | [IAP TCP forwarding](https://cloud.google.com/iap/docs/using-tcp-forwarding) | `127.0.0.1:9443` |
+| AWS   | [EC2 Instance Connect Endpoint](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html) | `127.0.0.1:9444` |
+| Azure | [Azure Bastion](https://learn.microsoft.com/azure/bastion/native-client) | `127.0.0.1:9445` |
+
+`make acctest` opens the tunnels itself (`acctest/with-yba-tunnel.sh`, the same
+path CI and the fixture targets use). No extra terminal is needed. The GCP tunnel
+opens as your gcloud login, which needs `roles/iap.tunnelResourceAccessor` (or
+owner) on `byoc-dev`. The AWS and Azure tunnels open with the fixture's own
+access key and service principal from the env, and only when the env has those
+fixtures. Test runs carry each API leg as one multiplexed SSH connection (the
+fixture SSH keys ride in the env), so the suite's per-process connection churn
+never hits a relay's per-connection handshake, which flakes under burst. To
+browse a UI, load the env and hold the tunnels open:
 
 ```bash
+set -a && . ./acctest/env && set +a
 acctest/with-yba-tunnel.sh sleep 86400   # then open https://127.0.0.1:9443
 ```
 
@@ -51,6 +59,8 @@ Install these CLIs and be a member of the `byoc-dev` GCP access groups:
 
 - `terraform`, `go`, `make`
 - `gcloud` (GCP login, done by `make -C acctest auth`)
+- `aws` v2 and `az` (the AWS and Azure tunnels; the script adds the `bastion`
+  extension to `az` if it is missing)
 - `gh` (only needed for `push-github-secrets`)
 
 `make -C acctest auth` is **idempotent** — running it again when you are already
@@ -63,9 +73,9 @@ interactive), so run it yourself.
   failed`, `no usable gcloud login`, `403`): re-run `make -C acctest auth` —
   it detects expired sessions, not just missing ones.
 - **`tunnel ... did not become ready`** (or `connection refused` to
-  `127.0.0.1:9443`): check `gcloud` is installed, your login holds
-  `roles/iap.tunnelResourceAccessor` on `byoc-dev`, and the env is fresh (see
-  below).
+  `127.0.0.1:9443`): the message names the cloud. For GCP, check that `gcloud`
+  is installed and your login holds `roles/iap.tunnelResourceAccessor` on
+  `byoc-dev`. For every cloud, check that the env is fresh (see below).
 - **`connection reset by peer` or tests hanging mid-suite**: the env predates
   `YBA_SSH_PRIVATE_KEY_B64`, so the tunnel silently fell back to per-connection
   IAP forwards, which flake under test churn. Regenerate the env (below); in
@@ -97,12 +107,17 @@ authenticated `yba.admin` provider alias). That alias takes its token from the
 customer resource, so Terraform configures it only after the customer exists,
 within the same apply.
 
-For **gcp**, `apply-gcp` and `destroy-gcp` open their own IAP tunnels (API plus
-an SSH leg for the YBA install and destroy-time `yba-ctl clean` — the VM
-accepts nothing else). This works even on a first-ever apply: the tunnel legs
+For **gcp**, **aws** and **azure**, the apply and destroy targets open their own
+tunnel (API plus an SSH leg for the YBA install and destroy-time `yba-ctl clean`
+— the VM accepts nothing else). This works even on a first-ever apply: the tunnel legs
 retry until the VM exists and the installer waits for SSH, so one `apply-gcp`
-bootstraps end to end. These run as *your* gcloud login, which needs
-`roles/iap.tunnelResourceAccessor` (or project owner) on `byoc-dev`.
+bootstraps end to end. These run as *your* gcloud, aws or az login. On GCP it
+needs `roles/iap.tunnelResourceAccessor` (or project owner) on `byoc-dev`. On AWS
+and Azure the target first creates the VM's SSH key alone, because the tunnel
+needs it before the VM exists.
+
+The Azure backups SAS token has a fixed expiry date in `azure/storage.tf`. Move
+the date and re-apply before it passes.
 
 Each cloud has its own fixture target (`apply-gcp`/`apply-azure`/`apply-aws` and
 the matching `destroy-*`). The AWS fixture authenticates with the `byoc-dev` AWS

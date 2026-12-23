@@ -9,7 +9,7 @@
 #
 # Everything with a test name is in scope (acc-*, plus tf-acctest-* storage
 # configs from the tests that still use that prefix):
-#   - on each fixture YBA (GCP through the IAP tunnel, AWS, Azure, and OCI
+#   - on each fixture YBA (GCP, AWS and Azure through their tunnels, and OCI
 #     when its env is present): universes
 #     (force delete), telemetry providers, cloud providers (YBA deletes their
 #     hooks with them), certificates, storage configs, KMS configs, hooks and
@@ -42,7 +42,7 @@ case "${1:-}" in
 	;;
 esac
 
-# The GCP YBA is reachable only through the tunnel, so run again inside it.
+# The YBAs are reachable only through their tunnels, so run again inside them.
 if [ -z "${CLEAN_STAND_IN_TUNNEL:-}" ]; then
 	if [ ! -f env ]; then
 		echo "clean-stand: acctest/env not found - run: make -C acctest env" >&2

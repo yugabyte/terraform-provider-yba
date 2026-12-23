@@ -46,17 +46,31 @@ destroy-%: init-%
 	terraform -chdir=$* destroy # -auto-approve
 
 # gcp overrides: the standing YBA accepts no direct ingress, so apply/destroy
-# run under the tunnel script (-s adds the SSH leg the installer and yba-ctl
+# run under the tunnel script (-s gcp adds the SSH leg the installer and yba-ctl
 # clean need), which waits for the API leg but proceeds on a fresh bootstrap.
 # Uses your gcloud login (no SA key exists yet on first apply — hence the auth
 # prerequisite): needs roles/iap.tunnelResourceAccessor or owner.
 apply-gcp: auth init-gcp
 	@echo "Applying gcp fixture (creates real cloud + YBA resources)"
-	./with-yba-tunnel.sh -s terraform -chdir=gcp apply -auto-approve
+	./with-yba-tunnel.sh -s gcp terraform -chdir=gcp apply -auto-approve
 
 destroy-gcp: auth init-gcp
 	@echo "Destroying gcp fixture"
-	./with-yba-tunnel.sh -s terraform -chdir=gcp destroy # -auto-approve
+	./with-yba-tunnel.sh -s gcp terraform -chdir=gcp destroy # -auto-approve
+
+# aws and azure overrides: same, but these tunnels are SSH connections, so the
+# VM's key must exist before the apply that creates the VM. ssh-key-% creates it
+# (and its output) alone. Uses your aws and az logins.
+ssh-key-%: init-%
+	terraform -chdir=$* apply -auto-approve -target=tls_private_key.yba
+
+apply-aws apply-azure: apply-%: auth init-% ssh-key-%
+	@echo "Applying $* fixture (creates real cloud + YBA resources)"
+	./with-yba-tunnel.sh -s $* terraform -chdir=$* apply -auto-approve
+
+destroy-aws destroy-azure: destroy-%: auth init-% ssh-key-%
+	@echo "Destroying $* fixture"
+	./with-yba-tunnel.sh -s $* terraform -chdir=$* destroy # -auto-approve
 
 # Write the test env (TF_VAR_*, plus YBA_HOST/YBA_API_KEY for the shared client)
 # into the gitignored, 0600 `env` file. Concatenates each fixture's test_env

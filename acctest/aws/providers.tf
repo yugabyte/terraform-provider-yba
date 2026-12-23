@@ -59,7 +59,7 @@ provider "aws" {
 # reach the freshly-installed YBA instead of the default localhost:9000.
 provider "yba" {
   alias = "bootstrap"
-  host  = aws_eip.yba.public_ip
+  host  = local.yba_api_host
   # Empty, so a YBA_API_KEY in the shell is not used.
   api_token = ""
 }
@@ -72,6 +72,6 @@ provider "yba" {
 # pattern as the published guide on existing YBA installations.
 provider "yba" {
   alias     = "admin"
-  host      = aws_eip.yba.public_ip
+  host      = local.yba_api_host
   api_token = yba_customer_resource.customer.api_token
 }

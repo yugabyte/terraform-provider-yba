@@ -52,9 +52,9 @@ variable "ybdb_subnet_cidrs" {
   }
 }
 
-variable "operator_cidr_ranges" {
-  description = "CIDR ranges for operator access (SSH, YBA UI, debugging)."
-  type        = list(string)
+variable "nat_subnet_cidr" {
+  description = "CIDR range for the public subnet that holds the NAT gateway."
+  type        = string
 }
 
 # --- YBA VM + install (yba.tf) ---

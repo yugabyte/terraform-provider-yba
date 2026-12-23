@@ -57,6 +57,21 @@ data "aws_iam_policy_document" "yba" {
     }
   }
 
+  # The tunnel to the YBA VM (acctest/with-yba-tunnel.sh), which test runs open
+  # with this user's key. SSH only, through the fixture's endpoint only.
+  statement {
+    sid       = "YBATunnel"
+    effect    = "Allow"
+    actions   = ["ec2-instance-connect:OpenTunnel"]
+    resources = [aws_ec2_instance_connect_endpoint.main.arn]
+
+    condition {
+      test     = "NumericEquals"
+      variable = "ec2-instance-connect:remotePort"
+      values   = ["22"]
+    }
+  }
+
   # Encryption at rest (kms.tf): YBA makes these calls on the key when it
   # creates or edits a yba_aws_ear_config.
   statement {

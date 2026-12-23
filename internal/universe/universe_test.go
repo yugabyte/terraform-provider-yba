@@ -680,7 +680,7 @@ func universeConfigWithSoftwareVersion(
         			volume_size  = 375
         			storage_type = "%[5]s"
       			}
-				assign_public_ip              = %[9]t
+				assign_public_ip              = false
 				use_time_sync                 = true
 				enable_ysql                   = true
 				enable_node_to_node_encrypt   = true
@@ -699,7 +699,7 @@ func universeConfigWithSoftwareVersion(
   		communication_ports {}
 	}
 `, p, name, nodes, getUniverseInstanceType(p), getUniverseStorageType(p), extra,
-		softwareVersion, userIntentExtra, p != "gcp")
+		softwareVersion, userIntentExtra)
 }
 
 func getUniverseStorageType(p string) string {
@@ -1051,7 +1051,7 @@ func universeConfigWithProviderWithImageBundle(p string, name string,
                     volume_size  = 375
                     storage_type = "%s"
                 }
-                assign_public_ip              = true
+                assign_public_ip              = false
                 use_time_sync                 = true
                 enable_ysql                   = true
                 enable_node_to_node_encrypt   = true
@@ -1081,7 +1081,7 @@ func universeConfigWithProviderWithImageBundle(p string, name string,
                     volume_size  = 375
                     storage_type = "%s"
                 }
-                assign_public_ip              = true
+                assign_public_ip              = false
                 enable_ysql                   = true
                 yb_software_version           = data.yba_release_version.release_version.id
                 access_key_code               = yba_aws_provider.%s.access_key_code
