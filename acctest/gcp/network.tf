@@ -25,10 +25,9 @@ resource "google_compute_subnetwork" "ybdb" {
 }
 
 # Firewalls, kept minimal: allow everything inside the VPC, plus IAP TCP
-# forwarding. The standing YBA VM has no direct internet ingress — every
-# operator/CI connection (SSH + YBA UI/API) rides an IAP tunnel
-# (acctest/with-yba-tunnel.sh). Only ephemeral install-test VMs (tagged
-# yba-install-target) accept direct traffic, from var.operator_cidr_ranges.
+# forwarding. No VM here has a public address, so every operator and CI
+# connection (SSH, YBA UI and API) rides an IAP tunnel
+# (acctest/with-yba-tunnel.sh).
 
 # Allow all traffic between nodes inside the VPC (YBA <-> YBDB, YBDB <-> YBDB).
 resource "google_compute_firewall" "internal" {
@@ -94,23 +93,23 @@ resource "google_compute_firewall" "iap" {
   source_ranges = ["35.235.240.0/20"]
 }
 
-# Direct access for ephemeral install-test VMs only (the OS-image-upgrade long
-# test SSHes to its throwaway VM from the runner; runner IPs are unstable so an
-# IAP tunnel can't be pre-arranged mid-test). The standing YBA VM is untagged
-# and stays unreachable. Tag literal also lives in the long test's config
-# (resource_yba_installer_os_upgrade_test.go).
-resource "google_compute_firewall" "install_target" {
-  name    = "${var.prefix}-allow-install-target"
+# Egress for VMs with no public address: the YBA install downloads its
+# packages, and universe nodes reach package mirrors and YBA's release store.
+resource "google_compute_router" "nat" {
+  name    = "${var.prefix}-nat"
+  region  = var.gcp_region
   network = google_compute_network.main.id
+}
 
-  allow {
-    protocol = "tcp"
-    ports = [
-      "22",  # SSH
-      "443", # YBA UI/API
-    ]
+resource "google_compute_router_nat" "nat" {
+  name                               = "${var.prefix}-nat"
+  router                             = google_compute_router.nat.name
+  region                             = var.gcp_region
+  nat_ip_allocate_option             = "AUTO_ONLY"
+  source_subnetwork_ip_ranges_to_nat = "ALL_SUBNETWORKS_ALL_IP_RANGES"
+
+  log_config {
+    enable = true
+    filter = "ERRORS_ONLY"
   }
-
-  target_tags   = ["yba-install-target"]
-  source_ranges = var.operator_cidr_ranges
 }

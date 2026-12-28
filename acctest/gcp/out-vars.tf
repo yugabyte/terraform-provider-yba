@@ -21,17 +21,32 @@
 # which flake under test-suite connection churn (see that script). The key is
 # the fixture keypair the installer already uses (tls_private_key.yba); it
 # lives in the remote state either way — this line only transports it to CI
-# through the ACCTEST_ENV secret, next to the SA key and API token it already
-# holds. Base64 keeps the env one line per key.
+# through the ACCTEST_ENV secret, next to the API token it already holds.
+# Base64 keeps the env one line per key.
+#
+# There is no TF_VAR_GCP_CREDENTIALS: the fixture has no service account key.
+# Tests reach GCP through YBA's host credentials, and the tests of the key path
+# skip.
+#
+# TF_VAR_GCP_SSH_USER is the OS Login user of the YBA service account and
+# TF_VAR_GCP_INSTANCE_TEMPLATE the node template that turns OS Login on (see
+# ybdb.tf). Universe nodes run OS Login, so YBA logs in to them as its own
+# account. TF_VAR_GCP_SERVICE_ACCOUNT is that account, which the OS image
+# upgrade test attaches to the throwaway YBA VM it creates.
+# TF_VAR_GCP_NODE_SSH_KEY_B64 is the node key already on that account's OS Login
+# profile, which the tests' GCP providers register (see ybdb.tf).
 
 locals {
   test_env = <<-EOT
-    TF_VAR_GCP_CREDENTIALS='${jsonencode(jsondecode(base64decode(google_service_account_key.yba.private_key)))}'
     TF_VAR_GCP_PROJECT_ID='${var.gcp_project_id}'
     TF_VAR_GCP_VPC_NETWORK='${google_compute_network.main.name}'
     TF_VAR_GCP_REGION='${var.gcp_region}'
     TF_VAR_GCP_SUBNETWORK='${google_compute_subnetwork.ybdb.name}'
     TF_VAR_GCP_IMAGE='${data.google_compute_image.ybdb.self_link}'
+    TF_VAR_GCP_SSH_USER='sa_${google_service_account.yba.unique_id}'
+    TF_VAR_GCP_INSTANCE_TEMPLATE='${google_compute_instance_template.ybdb_node.name}'
+    TF_VAR_GCP_SERVICE_ACCOUNT='${google_service_account.yba.email}'
+    TF_VAR_GCP_NODE_SSH_KEY_B64='${base64encode(tls_private_key.ybdb_node.private_key_pem)}'
     TF_VAR_GCP_YBA_VERSION='${var.yba_version}'
     TF_VAR_GCS_BACKUP_LOCATION='gs://${google_storage_bucket.backups.name}'
     TF_VAR_GCP_EAR_LOCATION_ID='${google_kms_key_ring.ear.location}'
@@ -56,7 +71,7 @@ locals {
 output "test_env" {
   description = "Acceptance-test env (TF_VAR_GCP_*, YBA endpoint) as KEY='value' lines."
   value       = local.test_env
-  sensitive   = true # contains GCP_CREDENTIALS, YBA API tokens, the YBA VM SSH key and Vault credentials
+  sensitive   = true # contains the YBA API token, the YBA VM and node SSH keys and Vault credentials
 }
 
 output "yba_url" {
@@ -75,3 +90,11 @@ output "yba_password" {
   sensitive   = true
 }
 
+
+# CI signs in with it, see github.tf. Published as the
+# GCP_WORKLOAD_IDENTITY_PROVIDER repository variable by
+# `make -C acctest push-github-secrets`.
+output "github_workload_identity_provider" {
+  description = "Workload identity provider the acceptance-test workflows authenticate through"
+  value       = google_iam_workload_identity_pool_provider.github.name
+}

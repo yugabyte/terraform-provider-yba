@@ -30,8 +30,9 @@ The standing YBA VM has **no direct internet ingress** — every connection
 tunnel, which authenticates callers with IAM before any packet reaches the VM.
 The env's YBA endpoints are therefore `127.0.0.1:9443`, and `make acctest`
 opens the tunnel itself (`acctest/with-yba-tunnel.sh`, the same path CI and
-the fixture targets use) as the fixture service account — no personal IAP
-grant or extra terminal needed. Test runs carry the API leg as one
+the fixture targets use) as your gcloud login, which needs
+`roles/iap.tunnelResourceAccessor` (or owner) on `byoc-dev`. No extra terminal
+is needed. Test runs carry the API leg as one
 multiplexed SSH connection over the relay (the fixture SSH key rides in the
 env), so the suite's per-process connection churn never hits the relay's
 per-connection handshake, which flakes under burst. To browse the UI, hold a
@@ -62,9 +63,9 @@ interactive), so run it yourself.
   failed`, `no usable gcloud login`, `403`): re-run `make -C acctest auth` —
   it detects expired sessions, not just missing ones.
 - **`tunnel ... did not become ready`** (or `connection refused` to
-  `127.0.0.1:9443`): check `gcloud` is installed and the env is fresh — the
-  tunnel authenticates as the fixture SA from `TF_VAR_GCP_CREDENTIALS`, so a
-  rotated key means a stale env (see below).
+  `127.0.0.1:9443`): check `gcloud` is installed, your login holds
+  `roles/iap.tunnelResourceAccessor` on `byoc-dev`, and the env is fresh (see
+  below).
 - **`connection reset by peer` or tests hanging mid-suite**: the env predates
   `YBA_SSH_PRIVATE_KEY_B64`, so the tunnel silently fell back to per-connection
   IAP forwards, which flake under test churn. Regenerate the env (below); in
@@ -100,9 +101,8 @@ For **gcp**, `apply-gcp` and `destroy-gcp` open their own IAP tunnels (API plus
 an SSH leg for the YBA install and destroy-time `yba-ctl clean` — the VM
 accepts nothing else). This works even on a first-ever apply: the tunnel legs
 retry until the VM exists and the installer waits for SSH, so one `apply-gcp`
-bootstraps end to end. Since the fixture SA key may not exist yet, these run
-as *your* gcloud login, which needs `roles/iap.tunnelResourceAccessor` (or
-project owner) on `byoc-dev`.
+bootstraps end to end. These run as *your* gcloud login, which needs
+`roles/iap.tunnelResourceAccessor` (or project owner) on `byoc-dev`.
 
 Each cloud has its own fixture target (`apply-gcp`/`apply-azure`/`apply-aws` and
 the matching `destroy-*`). The AWS fixture authenticates with the `byoc-dev` AWS
@@ -156,9 +156,12 @@ progress on any branch, or it also deletes that run's resources.
 ## CI
 
 CI reads the env from the `ACCTEST_ENV` GitHub Actions secret (written to
-`acctest/env`, then sourced like a local run). There are no CI-specific tunnel
-steps: `make acctest` opens the IAP tunnel the same way it does locally, as the
-fixture service account inside that env. Publish/refresh the secret after
+`acctest/env`, then sourced like a local run). The job signs in to GCP as
+itself through workload identity federation, with no service account and no
+key: `acctest/gcp/github.tf` lets this repository's jobs open the IAP tunnel to
+the YBA VM and nothing else. `make acctest` then opens the tunnel the same way
+it does locally. Publish/refresh the secret, and the
+`GCP_WORKLOAD_IDENTITY_PROVIDER` variable the workflows sign in through, after
 re-applying a fixture:
 
 ```bash

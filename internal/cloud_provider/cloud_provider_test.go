@@ -37,7 +37,7 @@ func TestAccCloudProvider_GCP(t *testing.T) {
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck: func() {
 			acctest.TestAccPreCheck(t)
-			acctest.TestAccPreCheckGCP(t)
+			acctest.TestAccPreCheckGCPHostCredentials(t)
 		},
 		ProviderFactories: acctest.ProviderFactories,
 		CheckDestroy:      testAccCheckDestroyCloudProvider,
@@ -181,10 +181,11 @@ func cloudProviderGCPConfig(name string) string {
  		code = "gcp"
   		name = "%s"
   		gcp_config_settings {
-  			project_id   = var.GCP_PROJECT_ID
-  			network      = var.GCP_VPC_NETWORK
-  			create_vpc   = false
-  			use_host_vpc = false
+  			use_host_credentials = true
+  			project_id           = var.GCP_PROJECT_ID
+  			network              = var.GCP_VPC_NETWORK
+  			create_vpc           = false
+  			use_host_vpc         = false
   		}
   		image_bundles {
   			name = "x86"

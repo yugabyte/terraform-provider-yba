@@ -100,9 +100,8 @@ func awsLBConfig() string {
 func gcpLBConfig(name string) string {
 	return fmt.Sprintf(`
 	provider "google" {
-		project     = var.GCP_PROJECT_ID
-		credentials = var.GCP_CREDENTIALS
-		region      = var.GCP_REGION
+		project = var.GCP_PROJECT_ID
+		region  = var.GCP_REGION
 	}
 
 	resource "google_compute_region_health_check" "test" {
@@ -339,7 +338,8 @@ func TestAccLong_UniverseLoadBalancerConfig_GCP(t *testing.T) {
 
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck: func() {
-			acctest.TestAccPreCheckGCP(t)
+			acctest.TestAccPreCheckGCPUniverse(t)
+			acctest.TestAccPreCheckGoogleADC(t)
 			acctest.TestAccPreCheckCloudYBA(t, "GCP")
 		},
 		ProviderFactories: acctest.ProviderFactories,

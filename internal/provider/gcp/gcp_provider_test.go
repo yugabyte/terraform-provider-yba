@@ -130,7 +130,7 @@ func TestAccGCPProvider_Update(t *testing.T) {
 
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck: func() {
-			acctest.TestAccPreCheckGCP(t)
+			acctest.TestAccPreCheckGCPHostCredentials(t)
 			acctest.TestAccPreCheckCloudYBA(t, "GCP")
 		},
 		ProviderFactories: acctest.ProviderFactories,
@@ -162,7 +162,7 @@ func TestAccGCPProvider_WithFirewallTags(t *testing.T) {
 	rName := acctest.RandomName("gcp-fw")
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck: func() {
-			acctest.TestAccPreCheckGCP(t)
+			acctest.TestAccPreCheckGCPHostCredentials(t)
 			acctest.TestAccPreCheckCloudYBA(t, "GCP")
 		},
 		ProviderFactories: acctest.ProviderFactories,
@@ -269,12 +269,6 @@ variable "GCP_VPC_NETWORK" {
   description = "GCP VPC network to run acceptance testing"
 }
 
-variable "GCP_CREDENTIALS" {
-  type        = string
-  sensitive   = true
-  description = "GCP service account credentials JSON"
-}
-
 variable "GCP_PROJECT_ID" {
   type        = string
   description = "GCP project ID"
@@ -289,10 +283,10 @@ variable "GCP_SUBNETWORK" {
 }
 
 resource "yba_gcp_provider" "test" {
-  name        = "%s"
-  credentials = var.GCP_CREDENTIALS
-  project_id  = var.GCP_PROJECT_ID
-  network     = var.GCP_VPC_NETWORK
+  name                 = "%s"
+  use_host_credentials = true
+  project_id           = var.GCP_PROJECT_ID
+  network              = var.GCP_VPC_NETWORK
   regions {
     code = var.GCP_REGION
     shared_subnet = var.GCP_SUBNETWORK
@@ -432,11 +426,6 @@ variable "GCP_VPC_NETWORK" {
   type = string
 }
 
-variable "GCP_CREDENTIALS" {
-  type      = string
-  sensitive = true
-}
-
 variable "GCP_PROJECT_ID" {
   type = string
 }
@@ -450,11 +439,11 @@ variable "GCP_SUBNETWORK" {
 }
 
 resource "yba_gcp_provider" "test" {
-  name             = "%s"
-  credentials      = var.GCP_CREDENTIALS
-  project_id       = var.GCP_PROJECT_ID
-  network          = var.GCP_VPC_NETWORK
-  yb_firewall_tags = "yb-db-node"
+  name                 = "%s"
+  use_host_credentials = true
+  project_id           = var.GCP_PROJECT_ID
+  network              = var.GCP_VPC_NETWORK
+  yb_firewall_tags     = "yb-db-node"
   regions {
     code = var.GCP_REGION
     shared_subnet = var.GCP_SUBNETWORK

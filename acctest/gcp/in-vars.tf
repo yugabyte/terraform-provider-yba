@@ -40,11 +40,6 @@ variable "ybdb_cidr" {
   type        = string
 }
 
-variable "operator_cidr_ranges" {
-  description = "CIDR ranges allowed direct access to ephemeral install-test VMs."
-  type        = list(string)
-}
-
 # --- YBA VM + install (yba.tf) ---
 
 variable "base_image" {
