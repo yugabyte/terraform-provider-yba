@@ -32,7 +32,10 @@ func TestAccS3StorageConfig_Basic(t *testing.T) {
 	rName := fmt.Sprintf("tf-acctest-s3-%s", sdkacctest.RandString(8))
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:          func() { testAccPreCheckS3(t) },
+		PreCheck: func() {
+			testAccPreCheckS3(t)
+			acctest.TestAccPreCheckAWSKeys(t)
+		},
 		ProviderFactories: acctest.ProviderFactories,
 		CheckDestroy:      testAccCheckStorageConfigDestroy,
 		Steps: []resource.TestStep{
@@ -91,14 +94,14 @@ func TestAccS3StorageConfig_Update(t *testing.T) {
 		CheckDestroy:      testAccCheckStorageConfigDestroy,
 		Steps: []resource.TestStep{
 			{
-				Config: testAccS3StorageConfigWithCredentials(rName),
+				Config: testAccS3StorageConfigWithIAM(rName),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckStorageConfigExists("yba_s3_storage_config.test"),
 					resource.TestCheckResourceAttr("yba_s3_storage_config.test", "name", rName),
 				),
 			},
 			{
-				Config: testAccS3StorageConfigWithCredentials(rNameUpdated),
+				Config: testAccS3StorageConfigWithIAM(rNameUpdated),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckStorageConfigExists("yba_s3_storage_config.test"),
 					resource.TestCheckResourceAttr(
@@ -118,8 +121,6 @@ func testAccPreCheckS3(t *testing.T) {
 
 	requiredVars := []string{
 		"TF_VAR_S3_BACKUP_LOCATION",
-		"TF_VAR_AWS_ACCESS_KEY_ID",
-		"TF_VAR_AWS_SECRET_ACCESS_KEY",
 	}
 
 	for _, v := range requiredVars {

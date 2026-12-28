@@ -68,6 +68,7 @@ const (
 	testAzureTenantID       = "TF_VAR_AZURE_TENANT_ID"
 	testAzureClientID       = "TF_VAR_AZURE_CLIENT_ID"
 	testAzureClientSecret   = "TF_VAR_AZURE_CLIENT_SECRET"
+	testAzureYBAIdentity    = "TF_VAR_AZURE_YBA_IDENTITY_CLIENT_ID"
 	testAzureVnetID         = "TF_VAR_AZURE_VNET_ID"
 	testAzureSubnetID       = "TF_VAR_AZURE_SUBNET_ID"
 )
@@ -312,8 +313,8 @@ func TestAccPreCheckGCPUniverse(t *testing.T) {
 // TestAccPreCheckGoogleADC skips unless Google Application Default Credentials
 // are available to the test process: GOOGLE_APPLICATION_CREDENTIALS, or the
 // file `gcloud auth application-default login` writes. Use it for tests whose
-// config creates Google resources itself through the google provider. CI keeps
-// its federated login out of the test process, so these tests run locally.
+// config creates Google resources itself through the google provider. CI has no
+// such credentials, so these tests run locally.
 func TestAccPreCheckGoogleADC(t *testing.T) {
 	if os.Getenv(googleAppCredsEnv) != "" {
 		return
@@ -329,6 +330,15 @@ func TestAccPreCheckGoogleADC(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "application_default_credentials.json")); err != nil {
 		t.Skip("no Google Application Default Credentials; skipping a test that " +
 			"creates Google resources itself")
+	}
+}
+
+// TestAccPreCheckGoogleLoadBalancer is TestAccPreCheckGoogleADC for a test that
+// creates only load balancers. It also accepts GOOGLE_OAUTH_ACCESS_TOKEN, which
+// with-yba-tunnel.sh sets in CI for an account that can create nothing else.
+func TestAccPreCheckGoogleLoadBalancer(t *testing.T) {
+	if os.Getenv("GOOGLE_OAUTH_ACCESS_TOKEN") == "" {
+		TestAccPreCheckGoogleADC(t)
 	}
 }
 
@@ -355,11 +365,10 @@ func TestAccPreCheckCloudYBA(t *testing.T, cloud string) {
 	}
 }
 
-// TestAccPreCheckAWS Preflight checks for AWS acceptance tests
+// TestAccPreCheckAWS skips unless the AWS fixture env is set. It needs no key:
+// these tests reach AWS as the YBA host's instance profile.
 func TestAccPreCheckAWS(t *testing.T) {
 	requiredVars := []string{
-		testAWSAccessKey,
-		testAWSSecretAccessKey,
 		testAWSSGID,
 		testAWSVPCID,
 		testAWSZoneSubnetID,
@@ -367,6 +376,16 @@ func TestAccPreCheckAWS(t *testing.T) {
 	for _, v := range requiredVars {
 		if os.Getenv(v) == "" {
 			t.Skipf("%s not set; skipping AWS acceptance tests", v)
+		}
+	}
+}
+
+// TestAccPreCheckAWSKeys skips unless an AWS access key is set. The fixture has
+// none, so use it only for tests of the access key arguments themselves.
+func TestAccPreCheckAWSKeys(t *testing.T) {
+	for _, v := range []string{testAWSAccessKey, testAWSSecretAccessKey} {
+		if os.Getenv(v) == "" {
+			t.Skipf("%s not set; skipping AWS acceptance tests that need an access key", v)
 		}
 	}
 }
@@ -384,20 +403,31 @@ func TestAccPreCheckAWSMultiZone(t *testing.T) {
 	}
 }
 
-// TestAccPreCheckAzure Preflight checks for Azure acceptance tests
+// TestAccPreCheckAzure skips unless the Azure fixture env is set. It needs no
+// client secret: these tests reach Azure as the YBA host's managed identity.
 func TestAccPreCheckAzure(t *testing.T) {
 	requiredVars := []string{
 		testAzureSubscriptionID,
 		testAzureResourceGroup,
 		testAzureTenantID,
-		testAzureClientID,
-		testAzureClientSecret,
+		testAzureYBAIdentity,
 		testAzureVnetID,
 		testAzureSubnetID,
 	}
 	for _, v := range requiredVars {
 		if os.Getenv(v) == "" {
 			t.Skipf("%s not set; skipping Azure acceptance tests", v)
+		}
+	}
+}
+
+// TestAccPreCheckAzureClientSecret skips unless a service principal's client
+// secret is set. The fixture has none, so use it only for tests of the client
+// secret arguments themselves.
+func TestAccPreCheckAzureClientSecret(t *testing.T) {
+	for _, v := range []string{testAzureClientID, testAzureClientSecret} {
+		if os.Getenv(v) == "" {
+			t.Skipf("%s not set; skipping Azure acceptance tests that need a client secret", v)
 		}
 	}
 }

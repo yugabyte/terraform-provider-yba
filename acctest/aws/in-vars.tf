@@ -9,9 +9,15 @@ variable "aws_region" {
 }
 
 variable "aws_profile" {
-  description = "AWS shared-config profile the provider authenticates with. Pinned (like gcp's project and azure's subscription) so `make apply-aws`/`destroy-aws` work without an exported AWS_PROFILE, and so the provider ignores any ambient AWS_* env creds (e.g. the limited yba IAM user exported into acctest/env, which lacks iam: permissions)."
+  description = "AWS shared-config profile the provider authenticates with. Pinned (like gcp's project and azure's subscription) so `make apply-aws`/`destroy-aws` work without an exported AWS_PROFILE, and so the provider ignores any ambient AWS_* env creds."
   type        = string
   default     = "byoc-dev"
+}
+
+variable "create_github_oidc_provider" {
+  description = "Create the account's GitHub Actions OIDC provider. Set to false when the account already has one."
+  type        = bool
+  default     = true
 }
 
 variable "prefix" {
@@ -52,9 +58,9 @@ variable "ybdb_subnet_cidrs" {
   }
 }
 
-variable "operator_cidr_ranges" {
-  description = "CIDR ranges for operator access (SSH, YBA UI, debugging)."
-  type        = list(string)
+variable "nat_subnet_cidr" {
+  description = "CIDR range for the public subnet that holds the NAT gateway."
+  type        = string
 }
 
 # --- YBA VM + install (yba.tf) ---

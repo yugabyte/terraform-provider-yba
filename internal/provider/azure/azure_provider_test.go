@@ -38,6 +38,7 @@ func TestAccAzureProvider_WithCredentials(t *testing.T) {
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck: func() {
 			acctest.TestAccPreCheckAzure(t)
+			acctest.TestAccPreCheckAzureClientSecret(t)
 			acctest.TestAccPreCheckCloudYBA(t, "AZURE")
 		},
 		ProviderFactories: acctest.ProviderFactories,
@@ -221,15 +222,8 @@ variable "AZURE_TENANT_ID" {
   description = "Azure tenant ID"
 }
 
-variable "AZURE_CLIENT_ID" {
-  type        = string
-  description = "Azure client/application ID"
-}
-
-variable "AZURE_CLIENT_SECRET" {
-  type        = string
-  sensitive   = true
-  description = "Azure client secret"
+variable "AZURE_YBA_IDENTITY_CLIENT_ID" {
+  type = string
 }
 
 variable "AZURE_RG" {
@@ -248,12 +242,12 @@ variable "AZURE_SUBNET_ID" {
 }
 
 resource "yba_azure_provider" "test" {
-  name            = "%s"
-  subscription_id = var.AZURE_SUBSCRIPTION_ID
-  tenant_id       = var.AZURE_TENANT_ID
-  client_id       = var.AZURE_CLIENT_ID
-  client_secret   = var.AZURE_CLIENT_SECRET
-  resource_group  = var.AZURE_RG
+  name                 = "%s"
+  subscription_id      = var.AZURE_SUBSCRIPTION_ID
+  tenant_id            = var.AZURE_TENANT_ID
+  client_id            = var.AZURE_YBA_IDENTITY_CLIENT_ID
+  use_managed_identity = true
+  resource_group       = var.AZURE_RG
   regions {
     code = "westus2"
     vnet = var.AZURE_VNET_ID
@@ -334,13 +328,8 @@ variable "AZURE_TENANT_ID" {
   type = string
 }
 
-variable "AZURE_CLIENT_ID" {
+variable "AZURE_YBA_IDENTITY_CLIENT_ID" {
   type = string
-}
-
-variable "AZURE_CLIENT_SECRET" {
-  type      = string
-  sensitive = true
 }
 
 variable "AZURE_RG" {
@@ -369,8 +358,8 @@ resource "yba_azure_provider" "test" {
   name                    = "%s"
   subscription_id         = var.AZURE_SUBSCRIPTION_ID
   tenant_id               = var.AZURE_TENANT_ID
-  client_id               = var.AZURE_CLIENT_ID
-  client_secret           = var.AZURE_CLIENT_SECRET
+  client_id               = var.AZURE_YBA_IDENTITY_CLIENT_ID
+  use_managed_identity    = true
   resource_group          = var.AZURE_RG
   network_subscription_id = var.AZURE_NETWORK_SUBSCRIPTION_ID
   network_resource_group  = var.AZURE_NETWORK_RG
@@ -400,13 +389,8 @@ variable "AZURE_TENANT_ID" {
   type = string
 }
 
-variable "AZURE_CLIENT_ID" {
+variable "AZURE_YBA_IDENTITY_CLIENT_ID" {
   type = string
-}
-
-variable "AZURE_CLIENT_SECRET" {
-  type      = string
-  sensitive = true
 }
 
 variable "AZURE_RG" {
@@ -430,12 +414,12 @@ variable "AZURE_SUBNET_ID_3" {
 }
 
 resource "yba_azure_provider" "test" {
-  name             = "%s"
-  subscription_id  = var.AZURE_SUBSCRIPTION_ID
-  tenant_id        = var.AZURE_TENANT_ID
-  client_id        = var.AZURE_CLIENT_ID
-  client_secret    = var.AZURE_CLIENT_SECRET
-  resource_group   = var.AZURE_RG
+  name                 = "%s"
+  subscription_id      = var.AZURE_SUBSCRIPTION_ID
+  tenant_id            = var.AZURE_TENANT_ID
+  client_id            = var.AZURE_YBA_IDENTITY_CLIENT_ID
+  use_managed_identity = true
+  resource_group       = var.AZURE_RG
   regions {
     code = "westus2"
     vnet = var.AZURE_VNET_ID

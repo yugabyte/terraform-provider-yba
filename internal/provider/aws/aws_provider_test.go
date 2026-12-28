@@ -38,6 +38,7 @@ func TestAccAWSProvider_WithCredentials(t *testing.T) {
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck: func() {
 			acctest.TestAccPreCheckAWS(t)
+			acctest.TestAccPreCheckAWSKeys(t)
 			acctest.TestAccPreCheckCloudYBA(t, "AWS")
 		},
 		ProviderFactories: acctest.ProviderFactories,
@@ -233,21 +234,9 @@ variable "AWS_ZONE_SUBNET_ID" {
   description = "AWS zonal subnet ID to run acceptance testing"
 }
 
-variable "AWS_ACCESS_KEY_ID" {
-  type        = string
-  description = "AWS access key ID"
-}
-
-variable "AWS_SECRET_ACCESS_KEY" {
-  type        = string
-  sensitive   = true
-  description = "AWS secret access key"
-}
-
 resource "yba_aws_provider" "test" {
-  name              = "%s"
-  access_key_id     = var.AWS_ACCESS_KEY_ID
-  secret_access_key = var.AWS_SECRET_ACCESS_KEY
+  name                     = "%s"
+  use_iam_instance_profile = true
   regions {
     code              = "us-west-2"
     security_group_id = var.AWS_SG_ID
@@ -359,24 +348,14 @@ variable "AWS_ZONE_SUBNET_ID" {
   type = string
 }
 
-variable "AWS_ACCESS_KEY_ID" {
-  type = string
-}
-
-variable "AWS_SECRET_ACCESS_KEY" {
-  type      = string
-  sensitive = true
-}
-
 variable "AWS_AMI_ID" {
   type        = string
   description = "AMI ID for the custom image bundle"
 }
 
 resource "yba_aws_provider" "test" {
-  name              = "%s"
-  access_key_id     = var.AWS_ACCESS_KEY_ID
-  secret_access_key = var.AWS_SECRET_ACCESS_KEY
+  name                     = "%s"
+  use_iam_instance_profile = true
   regions {
     code              = "us-west-2"
     security_group_id = var.AWS_SG_ID
@@ -426,7 +405,7 @@ func TestAccAWSProvider_MultiZoneWithRegionOverrides(t *testing.T) {
 					testAccCheckAWSProviderExists("yba_aws_provider.test", &provider),
 					resource.TestCheckResourceAttr("yba_aws_provider.test", "name", rName),
 					resource.TestCheckResourceAttr(
-						"yba_aws_provider.test", "use_iam_instance_profile", "false"),
+						"yba_aws_provider.test", "use_iam_instance_profile", "true"),
 					// Verify multiple zones
 					resource.TestCheckResourceAttr(
 						"yba_aws_provider.test", "regions.0.zones.#", "2"),
@@ -484,26 +463,14 @@ variable "AWS_ZONE_SUBNET_ID_2" {
   description = "AWS subnet ID for second zone (us-west-2b)"
 }
 
-variable "AWS_ACCESS_KEY_ID" {
-  type        = string
-  description = "AWS Access Key ID"
-}
-
-variable "AWS_SECRET_ACCESS_KEY" {
-  type        = string
-  sensitive   = true
-  description = "AWS Secret Access Key"
-}
-
 variable "AWS_AMI_ID" {
   type        = string
   description = "AMI ID for region override"
 }
 
 resource "yba_aws_provider" "test" {
-  name                    = "%s"
-  access_key_id           = var.AWS_ACCESS_KEY_ID
-  secret_access_key       = var.AWS_SECRET_ACCESS_KEY
+  name                        = "%s"
+  use_iam_instance_profile    = true
   skip_ssh_keypair_validation = true
 
   regions {

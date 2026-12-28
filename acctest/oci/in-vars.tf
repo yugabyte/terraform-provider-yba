@@ -70,8 +70,19 @@ variable "test_ybdb_subnet_cidrs" {
   }
 }
 
+# No default and no value in terraform.tfvars: the YBA VM has a public address, so
+# whoever applies the fixture names the addresses that may reach it.
 variable "operator_cidr_ranges" {
-  type = list(string)
+  type        = list(string)
+  description = "IPv4 ranges that may reach the YBA VM on ports 22 and 443, /24 or narrower. For example [\"203.0.113.7/32\"]."
+
+  validation {
+    condition = length(var.operator_cidr_ranges) > 0 && alltrue([
+      for c in var.operator_cidr_ranges :
+      can(cidrnetmask(c)) && try(tonumber(split("/", c)[1]) >= 24, false)
+    ])
+    error_message = "operator_cidr_ranges must list at least one IPv4 range, each /24 or narrower."
+  }
 }
 
 variable "yba_version" {

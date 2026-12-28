@@ -47,17 +47,11 @@ resource "azurerm_key_vault_key" "ear" {
   key_opts     = ["wrapKey", "unwrapKey"]
 }
 
-# YBA's permissions on the key (Get, List, Wrap Key and Unwrap Key), for both
-# identities the test uses: the service principal (client secret) and the YBA
+# YBA's permissions on the key (Get, List, Wrap Key and Unwrap Key), for the YBA
 # VM's managed identity (iam.tf).
 resource "azurerm_role_assignment" "ear_key_user" {
-  for_each = {
-    service_principal = azuread_service_principal.yba.object_id
-    vm_identity       = azurerm_user_assigned_identity.yba.principal_id
-  }
-
   scope                = azurerm_key_vault_key.ear.resource_versionless_id
   role_definition_name = "Key Vault Crypto User"
-  principal_id         = each.value
+  principal_id         = azurerm_user_assigned_identity.yba.principal_id
   principal_type       = "ServicePrincipal"
 }

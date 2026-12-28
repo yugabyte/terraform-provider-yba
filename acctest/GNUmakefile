@@ -46,17 +46,31 @@ destroy-%: init-%
 	terraform -chdir=$* destroy # -auto-approve
 
 # gcp overrides: the standing YBA accepts no direct ingress, so apply/destroy
-# run under the tunnel script (-s adds the SSH leg the installer and yba-ctl
+# run under the tunnel script (-s gcp adds the SSH leg the installer and yba-ctl
 # clean need), which waits for the API leg but proceeds on a fresh bootstrap.
 # Uses your gcloud login (no SA key exists yet on first apply — hence the auth
 # prerequisite): needs roles/iap.tunnelResourceAccessor or owner.
 apply-gcp: auth init-gcp
 	@echo "Applying gcp fixture (creates real cloud + YBA resources)"
-	./with-yba-tunnel.sh -s terraform -chdir=gcp apply -auto-approve
+	./with-yba-tunnel.sh -s gcp terraform -chdir=gcp apply -auto-approve
 
 destroy-gcp: auth init-gcp
 	@echo "Destroying gcp fixture"
-	./with-yba-tunnel.sh -s terraform -chdir=gcp destroy # -auto-approve
+	./with-yba-tunnel.sh -s gcp terraform -chdir=gcp destroy # -auto-approve
+
+# aws and azure overrides: same, but these tunnels are SSH connections, so the
+# VM's key must exist before the apply that creates the VM. ssh-key-% creates it
+# (and its output) alone. Uses your aws and az logins.
+ssh-key-%: init-%
+	terraform -chdir=$* apply -auto-approve -target=tls_private_key.yba
+
+apply-aws apply-azure: apply-%: auth init-% ssh-key-%
+	@echo "Applying $* fixture (creates real cloud + YBA resources)"
+	./with-yba-tunnel.sh -s $* terraform -chdir=$* apply -auto-approve
+
+destroy-aws destroy-azure: destroy-%: auth init-% ssh-key-%
+	@echo "Destroying $* fixture"
+	./with-yba-tunnel.sh -s $* terraform -chdir=$* destroy # -auto-approve
 
 # Write the test env (TF_VAR_*, plus YBA_HOST/YBA_API_KEY for the shared client)
 # into the gitignored, 0600 `env` file. Concatenates each fixture's test_env
@@ -77,12 +91,24 @@ env: auth init-gcp init-azure init-aws init-oci
 	@echo "Generated '$@' file"
 
 # Publish the env to a single GitHub Actions secret (ACCTEST_ENV) for CI, and
-# the workload identity provider CI signs in to GCP through to a repository
-# variable. The provider name is not a secret.
+# the names CI signs in to each cloud with to repository variables. Those are not
+# secrets. A cloud whose fixture is not applied is left out. oci always is: its env
+# holds a static API key, and its YBA accepts only the operator's addresses.
 .PHONY: push-github-secrets
 push-github-secrets: env
 	@echo "Pushing env to GitHub secret ACCTEST_ENV"
-	gh secret set ACCTEST_ENV < env
-	@echo "Pushing GitHub variable GCP_WORKLOAD_IDENTITY_PROVIDER"
-	gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER \
-		--body "$$(terraform -chdir=gcp output -raw github_workload_identity_provider)"
+	@for c in gcp azure aws; do \
+		terraform -chdir=$$c output -raw test_env 2>/dev/null && printf '\n'; \
+	done | gh secret set ACCTEST_ENV
+	@set -e; \
+	push() { \
+		v=$$(terraform -chdir=$$2 output -raw $$3 2>/dev/null) || \
+			{ echo "Skipping GitHub variable $$1: no $$2 fixture"; return 0; }; \
+		echo "Pushing GitHub variable $$1"; \
+		gh variable set $$1 --body "$$v"; \
+	}; \
+	push GCP_WORKLOAD_IDENTITY_PROVIDER gcp github_workload_identity_provider; \
+	push AWS_ACCTEST_ROLE_ARN aws github_role_arn; \
+	push AZURE_ACCTEST_CLIENT_ID azure github_client_id; \
+	push AZURE_ACCTEST_TENANT_ID azure tenant_id; \
+	push AZURE_ACCTEST_SUBSCRIPTION_ID azure subscription_id

@@ -59,20 +59,10 @@ func lbAttachConfig(uniLabel, region, lbNameRef, dependsOn string) string {
 // name_prefix keeps the generated names inside AWS's 32-char limit.
 func awsLBConfig() string {
 	return `
-	variable "AWS_ACCESS_KEY_ID" {
-		type      = string
-		sensitive = true
-	}
-
-	variable "AWS_SECRET_ACCESS_KEY" {
-		type      = string
-		sensitive = true
-	}
-
+	# The operator's SSO profile, or the one CI writes for its role.
 	provider "aws" {
-		region     = "us-west-2"
-		access_key = var.AWS_ACCESS_KEY_ID
-		secret_key = var.AWS_SECRET_ACCESS_KEY
+		region  = "us-west-2"
+		profile = "byoc-dev"
 	}
 
 	resource "aws_lb" "test" {
@@ -167,34 +157,12 @@ func gcpLBConfig(name string) string {
 // the remap target for the in-place update step.
 func azureLBConfig(name string) string {
 	return fmt.Sprintf(`
-	variable "AZURE_SUBSCRIPTION_ID" {
-		type = string
-	}
-
-	variable "AZURE_TENANT_ID" {
-		type = string
-	}
-
-	variable "AZURE_CLIENT_ID" {
-		type      = string
-		sensitive = true
-	}
-
-	variable "AZURE_CLIENT_SECRET" {
-		type      = string
-		sensitive = true
-	}
-
-	variable "AZURE_RG" {
-		type = string
-	}
-
+	# Uses the az login, or the job's OIDC token in CI (ARM_USE_OIDC). The
+	# universe base config declares the AZURE_* variables.
 	provider "azurerm" {
 		features {}
 		subscription_id = var.AZURE_SUBSCRIPTION_ID
 		tenant_id       = var.AZURE_TENANT_ID
-		client_id       = var.AZURE_CLIENT_ID
-		client_secret   = var.AZURE_CLIENT_SECRET
 	}
 
 	# TF_VAR_AZURE_SUBNET_ID carries the subnet's bare name (the YBA provider
@@ -339,7 +307,7 @@ func TestAccLong_UniverseLoadBalancerConfig_GCP(t *testing.T) {
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck: func() {
 			acctest.TestAccPreCheckGCPUniverse(t)
-			acctest.TestAccPreCheckGoogleADC(t)
+			acctest.TestAccPreCheckGoogleLoadBalancer(t)
 			acctest.TestAccPreCheckCloudYBA(t, "GCP")
 		},
 		ProviderFactories: acctest.ProviderFactories,

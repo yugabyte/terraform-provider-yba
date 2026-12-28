@@ -1,8 +1,8 @@
 # Copyright 2026 YugabyteDB, Inc.
 # SPDX-License-Identifier: MPL-2.0
 #
-# Base for Azure acceptance tests: resource group, VNet, a service principal for
-# YBA, the YBA control-plane VM + install (yba.tf), a backups storage account,
+# Base for Azure acceptance tests: resource group, VNet, managed identities
+# for YBA and CI, the YBA control-plane VM + install (yba.tf), a backups storage account,
 # and the `test_env` output holding the test env. Applied once, reused for many
 # `make acctest` runs.
 #
@@ -29,10 +29,6 @@ terraform {
       source  = "hashicorp/azurerm"
       version = "~> 5.0"
     }
-    azuread = {
-      source  = "hashicorp/azuread"
-      version = "~> 3.0"
-    }
     tls = {
       source  = "hashicorp/tls"
       version = "~> 4.0"
@@ -51,11 +47,16 @@ provider "azurerm" {
   subscription_id = var.azure_subscription_id
   tenant_id       = var.azure_tenant_id
 
-  features {}
-}
+  # The backups account accepts no account key (storage.tf).
+  storage_use_azuread = true
 
-provider "azuread" {
-  tenant_id = var.azure_tenant_id
+  features {
+    storage {
+      # The fixture sets no blob service properties, so the provider need not
+      # wait for the data plane, which takes a data role to read.
+      data_plane_available = false
+    }
+  }
 }
 
 # Bootstrap provider for the install/first-customer flow: it points at the YBA
@@ -65,7 +66,7 @@ provider "azuread" {
 # reach the freshly-installed YBA instead of the default localhost:9000.
 provider "yba" {
   alias = "bootstrap"
-  host  = azurerm_public_ip.yba.ip_address
+  host  = local.yba_api_host
   # Empty, so a YBA_API_KEY in the shell is not used.
   api_token = ""
 }
@@ -78,6 +79,6 @@ provider "yba" {
 # pattern as the published guide on existing YBA installations.
 provider "yba" {
   alias     = "admin"
-  host      = azurerm_public_ip.yba.ip_address
+  host      = local.yba_api_host
   api_token = yba_customer_resource.customer.api_token
 }
