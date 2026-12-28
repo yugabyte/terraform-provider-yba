@@ -132,6 +132,15 @@ This file is only needed to deploy YBA — CI never uses it, since the suite run
 against the already-installed standing YBA.
 
 The OCI fixture runs its own YBA and authenticates with your `~/.oci/config`.
+Its YBA VM has a public address that accepts only the ranges you name, so set
+yours before every `apply-oci` and `destroy-oci`, and run the OCI tests from there:
+
+```bash
+export TF_VAR_operator_cidr_ranges='["203.0.113.7/32"]'   # your public address
+```
+
+The OCI tests run locally only: `push-github-secrets` leaves the OCI env out of
+CI, because it holds a static API key.
 `home_region` must be the tenancy's home region: it holds the IAM resources,
 the YBA VM, and the single-zone second test region. `test_region` is the
 two-zone test region and needs at least two availability domains.

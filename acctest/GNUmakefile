@@ -92,11 +92,14 @@ env: auth init-gcp init-azure init-aws init-oci
 
 # Publish the env to a single GitHub Actions secret (ACCTEST_ENV) for CI, and
 # the names CI signs in to each cloud with to repository variables. Those are not
-# secrets. A cloud whose fixture is not applied is left out.
+# secrets. A cloud whose fixture is not applied is left out. oci always is: its env
+# holds a static API key, and its YBA accepts only the operator's addresses.
 .PHONY: push-github-secrets
 push-github-secrets: env
 	@echo "Pushing env to GitHub secret ACCTEST_ENV"
-	gh secret set ACCTEST_ENV < env
+	@for c in gcp azure aws; do \
+		terraform -chdir=$$c output -raw test_env 2>/dev/null && printf '\n'; \
+	done | gh secret set ACCTEST_ENV
 	@set -e; \
 	push() { \
 		v=$$(terraform -chdir=$$2 output -raw $$3 2>/dev/null) || \

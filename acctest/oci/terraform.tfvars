@@ -23,5 +23,3 @@ home_ybdb_subnet_cidr = "10.2.2.0/24"
 
 test_vcn_cidr          = "10.3.0.0/16"
 test_ybdb_subnet_cidrs = ["10.3.1.0/24", "10.3.2.0/24"]
-
-operator_cidr_ranges = ["0.0.0.0/0"]

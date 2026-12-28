@@ -78,30 +78,6 @@ resource "oci_core_security_list" "main" {
       }
     }
   }
-
-  dynamic "ingress_security_rules" {
-    for_each = var.operator_cidr_ranges
-    content {
-      protocol = "6"
-      source   = ingress_security_rules.value
-      tcp_options {
-        min = 9000
-        max = 9000
-      }
-    }
-  }
-
-  dynamic "ingress_security_rules" {
-    for_each = var.operator_cidr_ranges
-    content {
-      protocol = "6"
-      source   = ingress_security_rules.value
-      tcp_options {
-        min = 9090
-        max = 9090
-      }
-    }
-  }
 }
 
 resource "oci_core_subnet" "yba" {
