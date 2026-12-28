@@ -22,6 +22,11 @@ jobs:
   acctest:
     name: Acceptance Tests
     runs-on: ubuntu-latest
+    # Gives every run the same OIDC subject, which AWS and Azure match
+    # (acctest/{aws,azure}/github.tf).
+    environment:
+      name: acctest
+      deployment: false
     timeout-minutes: 120
     permissions:
       contents: read
@@ -62,8 +67,8 @@ jobs:
           ACCTEST_ENV: ${{ secrets.ACCTEST_ENV }}
 
       # Signs in as the job itself, with no service account and no key. The
-      # job's identity may open the IAP tunnel to the standing YBA and nothing
-      # else, see acctest/gcp/github.tf. The variable is set by
+      # job's identity may open the IAP tunnel to the standing YBA, see
+      # acctest/gcp/github.tf. The variable is set by
       # `make -C acctest push-github-secrets`. Not exported to later steps:
       # the credentials file carries the job's OIDC request token, and tests
       # that fall back to GOOGLE_APPLICATION_CREDENTIALS would hand it to YBA.
@@ -75,11 +80,32 @@ jobs:
           export_environment_variables: false
 
       # gcloud alone holds the login. with-yba-tunnel.sh uses it to open the
-      # tunnel, and the tests never see it.
+      # tunnel, and to get a one-hour token for the load balancer test.
       - name: Log in gcloud
         run: gcloud auth login --cred-file="$GCP_CREDENTIALS_FILE" --quiet
         env:
           GCP_CREDENTIALS_FILE: ${{ steps.gcp-auth.outputs.credentials_file_path }}
+
+      # The job's own short-lived AWS and Azure logins, for the tunnels and the
+      # load balancer tests. YBA never sees them: it uses its VM's identity. The
+      # variables are unset until the fixtures are applied and
+      # `make -C acctest push-github-secrets` has run.
+      - name: Authenticate to AWS
+        if: vars.AWS_ACCTEST_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ACCTEST_ROLE_ARN }}
+          role-duration-seconds: 7200
+          aws-region: us-west-2
+          aws-profile: byoc-dev
+
+      - name: Authenticate to Azure
+        if: vars.AZURE_ACCTEST_CLIENT_ID != ''
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_ACCTEST_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_ACCTEST_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_ACCTEST_SUBSCRIPTION_ID }}
 
       - name: Install gotestsum
         run: make gotestsum-install
@@ -88,3 +114,6 @@ jobs:
         run: make acctest
         env:
           GOTESTSUM_FORMAT: github-actions
+          # The azurerm provider of the load balancer test signs in by itself.
+          ARM_USE_OIDC: "true"
+          ARM_CLIENT_ID: ${{ vars.AZURE_ACCTEST_CLIENT_ID }}

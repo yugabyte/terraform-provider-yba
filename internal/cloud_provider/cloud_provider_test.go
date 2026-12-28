@@ -60,6 +60,7 @@ func TestAccCloudProvider_AWS(t *testing.T) {
 		PreCheck: func() {
 			acctest.TestAccPreCheck(t)
 			acctest.TestAccPreCheckAWS(t)
+			acctest.TestAccPreCheckAWSKeys(t)
 		},
 		ProviderFactories: acctest.ProviderFactories,
 		CheckDestroy:      testAccCheckDestroyCloudProvider,
@@ -82,6 +83,7 @@ func TestAccCloudProvider_Azure(t *testing.T) {
 		PreCheck: func() {
 			acctest.TestAccPreCheck(t)
 			acctest.TestAccPreCheckAzure(t)
+			acctest.TestAccPreCheckAzureClientSecret(t)
 		},
 		ProviderFactories: acctest.ProviderFactories,
 		CheckDestroy:      testAccCheckDestroyCloudProvider,

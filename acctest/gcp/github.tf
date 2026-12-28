@@ -4,10 +4,10 @@
 # How the acceptance-test workflows reach the standing YBA, with no key and no
 # service account. GitHub signs a token for the job, Google exchanges it
 # through the pool below, and the job's own federated identity opens the IAP
-# tunnel to the YBA VM. That is the only thing it may do in GCP.
+# tunnel to the YBA VM.
 #
-# The grants go to the repository's jobs as a principalSet, not to a service
-# account they impersonate, so the access is held by the job alone.
+# One long test also creates load balancers itself. For that the job impersonates
+# the keyless service account at the end of this file.
 #
 # Every job of the repository holds the same access: a pull request, a push to
 # main and a manual dispatch on any branch all run the suite. That is the reach
@@ -74,4 +74,51 @@ resource "google_compute_instance_iam_member" "github_tunnel_target" {
   instance_name = google_compute_instance.yba.name
   role          = google_project_iam_custom_role.tunnel_target.name
   member        = local.github_principal_set
+}
+
+# The account that TestAccLong_UniverseLoadBalancerConfig_GCP creates its load
+# balancers as. An organization policy denies Compute Engine admin roles to
+# service accounts, so TestAccLong_YBA_GCP_OSImageUpgrade, which creates VMs,
+# runs locally only.
+resource "google_service_account" "github" {
+  account_id   = "${var.prefix}-github"
+  display_name = "Acceptance-test GitHub jobs"
+}
+
+resource "google_service_account_iam_member" "github_impersonates" {
+  service_account_id = google_service_account.github.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = local.github_principal_set
+}
+
+resource "google_project_iam_custom_role" "github_load_balancers" {
+  role_id     = "${local.role_prefix}.githubLoadBalancers"
+  title       = "Acceptance-test GitHub load balancers"
+  description = "Create and delete the internal load balancers of the acceptance tests"
+
+  permissions = [
+    "compute.projects.get",
+    "compute.regionOperations.get",
+    "compute.networks.use",
+    "compute.subnetworks.use",
+    "compute.regionHealthChecks.create",
+    "compute.regionHealthChecks.delete",
+    "compute.regionHealthChecks.get",
+    "compute.regionHealthChecks.useReadOnly",
+    "compute.regionBackendServices.create",
+    "compute.regionBackendServices.delete",
+    "compute.regionBackendServices.get",
+    "compute.regionBackendServices.use",
+    "compute.forwardingRules.create",
+    "compute.forwardingRules.delete",
+    "compute.forwardingRules.get",
+    "compute.forwardingRules.setLabels",
+  ]
+}
+
+# Project-wide: the test generates the names of what it creates.
+resource "google_project_iam_member" "github" {
+  project = var.gcp_project_id
+  role    = google_project_iam_custom_role.github_load_balancers.name
+  member  = "serviceAccount:${google_service_account.github.email}"
 }

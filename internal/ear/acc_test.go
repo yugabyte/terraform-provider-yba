@@ -207,6 +207,32 @@ func TestAccAWSEARConfig(t *testing.T) {
 	})
 }
 
+// TestAccAWSEARConfig_InstanceProfile creates and imports a configuration that
+// authenticates as the YBA host. It needs no access key.
+func TestAccAWSEARConfig_InstanceProfile(t *testing.T) {
+	rName := acctest.RandomName("aws-ear-host")
+	res := "yba_aws_ear_config.test"
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck: func() {
+			acctest.TestAccPreCheckCloudYBA(t, "AWS")
+			if os.Getenv(envAWSEARKeyARN) == "" {
+				t.Skipf("%s not set; skipping AWS encryption at rest acceptance tests",
+					envAWSEARKeyARN)
+			}
+		},
+		ProviderFactories: acctest.ProviderFactories,
+		CheckDestroy:      testAccCheckEARConfigDestroy("AWS"),
+		Steps: append([]resource.TestStep{
+			{
+				Config: testAccAWSEARConfig(rName, false),
+				Check:  testAccCheckEARConfigExists("AWS", res),
+			},
+		}, acctest.ImportPlanSteps(t, res, testAccAWSEARConfig(rName, false),
+			acctest.ImportPlanOptions{})...),
+	})
+}
+
 // The Azure EAR test points at the fixture's key vault key
 // (acctest/azure/kms.tf), so no test run creates keys in the vault.
 const (
@@ -299,6 +325,38 @@ func TestAccAzureEARConfig(t *testing.T) {
 				Config: testAccAzureEARConfig(rName, azureSecret, false),
 				Check:  testAccCheckAzureEARSecret(res),
 			}),
+	})
+}
+
+// TestAccAzureEARConfig_ManagedIdentity creates and imports a configuration that
+// authenticates as the managed identity of the YBA VM. It needs no client secret.
+func TestAccAzureEARConfig_ManagedIdentity(t *testing.T) {
+	rName := acctest.RandomName("azure-ear-host")
+	res := "yba_azure_ear_config.test"
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck: func() {
+			acctest.TestAccPreCheckCloudYBA(t, "AZURE")
+			for _, v := range []string{"TF_VAR_AZURE_TENANT_ID", envAzureEARVaultURL,
+				envAzureEARKeyName, envAzureYBAIdentityClientID} {
+				if os.Getenv(v) == "" {
+					t.Skipf("%s not set; skipping Azure encryption at rest acceptance tests", v)
+				}
+			}
+		},
+		ProviderFactories: acctest.ProviderFactories,
+		CheckDestroy:      testAccCheckEARConfigDestroy("AZURE"),
+		Steps: append([]resource.TestStep{
+			{
+				Config: testAccAzureEARConfig(rName, "", false),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckEARConfigExists("AZURE", res),
+					resource.TestCheckResourceAttr(res, "client_id",
+						os.Getenv(envAzureYBAIdentityClientID)),
+				),
+			},
+		}, acctest.ImportPlanSteps(t, res, testAccAzureEARConfig(rName, "", false),
+			acctest.ImportPlanOptions{})...),
 	})
 }
 
@@ -588,8 +646,19 @@ resource "yba_gcp_ear_config" "test" {
 // testAccAWSEARConfig authenticates with the fixture's access keys and a
 // custom endpoint, or as the YBA host when withKeys is false.
 func testAccAWSEARConfig(name string, withKeys bool) string {
-	auth := ""
+	auth, vars := "", ""
 	if withKeys {
+		vars = `
+variable "AWS_ACCESS_KEY_ID" {
+  type      = string
+  sensitive = true
+}
+
+variable "AWS_SECRET_ACCESS_KEY" {
+  type      = string
+  sensitive = true
+}
+`
 		auth = `
   access_key_id     = var.AWS_ACCESS_KEY_ID
   secret_access_key = var.AWS_SECRET_ACCESS_KEY
@@ -601,17 +670,7 @@ func testAccAWSEARConfig(name string, withKeys bool) string {
     ignore_changes = [access_key_id, secret_access_key]
   }`
 	}
-	return acctest.YBAProviderBlock("AWS") + fmt.Sprintf(`
-variable "AWS_ACCESS_KEY_ID" {
-  type      = string
-  sensitive = true
-}
-
-variable "AWS_SECRET_ACCESS_KEY" {
-  type      = string
-  sensitive = true
-}
-
+	return acctest.YBAProviderBlock("AWS") + vars + fmt.Sprintf(`
 variable "AWS_EAR_KEY_ARN" {
   type = string
 }
@@ -636,9 +695,24 @@ const (
 // create and import steps set ignoreSecret; the steps that change the secret
 // do not.
 func testAccAzureEARConfig(name, secret string, ignoreSecret bool) string {
+	vars := `
+variable "AZURE_YBA_IDENTITY_CLIENT_ID" {
+  type = string
+}
+`
 	auth := `
   client_id = var.AZURE_YBA_IDENTITY_CLIENT_ID`
 	if secret != "" {
+		vars = `
+variable "AZURE_CLIENT_ID" {
+  type = string
+}
+
+variable "AZURE_CLIENT_SECRET" {
+  type      = string
+  sensitive = true
+}
+`
 		auth = `
   client_id     = var.AZURE_CLIENT_ID
   client_secret = ` + secret
@@ -652,21 +726,8 @@ func testAccAzureEARConfig(name, secret string, ignoreSecret bool) string {
     ignore_changes = [client_secret]
   }`
 	}
-	return acctest.YBAProviderBlock("AZURE") + fmt.Sprintf(`
-variable "AZURE_CLIENT_ID" {
-  type = string
-}
-
-variable "AZURE_CLIENT_SECRET" {
-  type      = string
-  sensitive = true
-}
-
+	return acctest.YBAProviderBlock("AZURE") + vars + fmt.Sprintf(`
 variable "AZURE_TENANT_ID" {
-  type = string
-}
-
-variable "AZURE_YBA_IDENTITY_CLIENT_ID" {
   type = string
 }
 

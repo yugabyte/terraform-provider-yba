@@ -31,7 +31,12 @@ func TestAccAzureStorageConfig_Basic(t *testing.T) {
 	rName := fmt.Sprintf("tf-acctest-az-%s", sdkacctest.RandString(8))
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:          func() { testAccPreCheckAzureStorage(t) },
+		PreCheck: func() {
+			testAccPreCheckAzureStorage(t)
+			if os.Getenv("TF_VAR_AZURE_SAS_TOKEN") == "" {
+				t.Skip("TF_VAR_AZURE_SAS_TOKEN not set; skipping the SAS token test")
+			}
+		},
 		ProviderFactories: acctest.ProviderFactories,
 		CheckDestroy:      testAccCheckStorageConfigDestroy,
 		Steps: []resource.TestStep{
@@ -50,7 +55,8 @@ func TestAccAzureStorageConfig_Basic(t *testing.T) {
 	})
 }
 
-// TestAccAzureStorageConfig_Update tests updating an Azure storage config
+// TestAccAzureStorageConfig_Update creates a config that authenticates as the
+// managed identity of the YBA VM, and renames it.
 func TestAccAzureStorageConfig_Update(t *testing.T) {
 	rName := fmt.Sprintf("tf-acctest-az-%s", sdkacctest.RandString(8))
 	rNameUpdated := fmt.Sprintf("tf-acctest-az-updated-%s", sdkacctest.RandString(8))
@@ -61,14 +67,16 @@ func TestAccAzureStorageConfig_Update(t *testing.T) {
 		CheckDestroy:      testAccCheckStorageConfigDestroy,
 		Steps: []resource.TestStep{
 			{
-				Config: testAccAzureStorageConfig(rName),
+				Config: testAccAzureStorageConfigManagedIdentity(rName),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckStorageConfigExists("yba_azure_storage_config.test"),
 					resource.TestCheckResourceAttr("yba_azure_storage_config.test", "name", rName),
+					resource.TestCheckResourceAttr(
+						"yba_azure_storage_config.test", "use_azure_iam", "true"),
 				),
 			},
 			{
-				Config: testAccAzureStorageConfig(rNameUpdated),
+				Config: testAccAzureStorageConfigManagedIdentity(rNameUpdated),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckStorageConfigExists("yba_azure_storage_config.test"),
 					resource.TestCheckResourceAttr(
@@ -86,15 +94,9 @@ func testAccPreCheckAzureStorage(t *testing.T) {
 	// Azure storage configs run against the Azure fixture YBA.
 	acctest.TestAccPreCheckCloudYBA(t, "AZURE")
 
-	requiredVars := []string{
-		"TF_VAR_AZURE_BACKUP_LOCATION",
-		"TF_VAR_AZURE_SAS_TOKEN",
-	}
-
-	for _, v := range requiredVars {
-		if os.Getenv(v) == "" {
-			t.Skipf("%s not set; skipping Azure storage config acceptance tests", v)
-		}
+	if os.Getenv("TF_VAR_AZURE_BACKUP_LOCATION") == "" {
+		t.Skip("TF_VAR_AZURE_BACKUP_LOCATION not set; skipping Azure storage config " +
+			"acceptance tests")
 	}
 }
 
@@ -113,6 +115,20 @@ resource "yba_azure_storage_config" "test" {
   name            = "%s"
   backup_location = var.AZURE_BACKUP_LOCATION
   sas_token       = var.AZURE_SAS_TOKEN
+}
+`, name)
+}
+
+func testAccAzureStorageConfigManagedIdentity(name string) string {
+	return acctest.YBAProviderBlock("AZURE") + fmt.Sprintf(`
+variable "AZURE_BACKUP_LOCATION" {
+  type = string
+}
+
+resource "yba_azure_storage_config" "test" {
+  name            = "%s"
+  backup_location = var.AZURE_BACKUP_LOCATION
+  use_azure_iam   = true
 }
 `, name)
 }

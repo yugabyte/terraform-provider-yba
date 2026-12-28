@@ -1,18 +1,13 @@
 # Copyright 2026 YugabyteDB, Inc.
 # SPDX-License-Identifier: MPL-2.0
 #
-# Identity for the AWS acceptance-test fixture, in two forms YBA can consume:
+# Identity of the AWS acceptance-test YBA: an IAM role on the YBA VM
+# (use_iam_instance_profile). It has no access key, so neither the Terraform state
+# nor the test env holds an AWS credential.
 #
-#   * an IAM user with an access key — passed to yba_aws_provider
-#     (access_key_id/secret_access_key) and the S3 storage-config tests, and
-#     surfaced via the test_env output (out-vars.tf);
-#   * an IAM role + instance profile attached to the YBA VM — exercised by the
-#     use_iam_instance_profile=true provider test, where YBA authenticates with
-#     the VM's role instead of a key.
-#
-# Both carry the same permissions: provision universe EC2 (instances, volumes,
-# SGs, key pairs), manage NLBs for the load-balancer attach tests, read/write
-# backups in the fixture's S3 bucket, and use the encryption-at-rest KMS key.
+# The role provisions universe EC2 (instances, volumes, SGs, key pairs), manages
+# NLBs for the load-balancer attach tests, reads and writes backups in the
+# fixture's S3 bucket, and uses the encryption-at-rest KMS key.
 
 # EC2 to provision universe nodes; S3 scoped to the backups bucket for the
 # storage-config tests. EC2 actions are not resource-scopable in a way YBA's
@@ -92,26 +87,6 @@ resource "aws_iam_policy" "yba" {
   name   = "${var.prefix}-yba"
   policy = data.aws_iam_policy_document.yba.json
 }
-
-# --- Access-key user (credentials-based provider + S3 storage config) ---
-
-resource "aws_iam_user" "yba" {
-  name          = "${var.prefix}-yba"
-  force_destroy = true
-}
-
-resource "aws_iam_user_policy_attachment" "yba" {
-  user       = aws_iam_user.yba.name
-  policy_arn = aws_iam_policy.yba.arn
-}
-
-# The only long-lived credential here; surfaced via test_env (out-vars.tf) and
-# destroyed on teardown.
-resource "aws_iam_access_key" "yba" {
-  user = aws_iam_user.yba.name
-}
-
-# --- Instance role/profile (use_iam_instance_profile=true provider test) ---
 
 data "aws_iam_policy_document" "ec2_assume" {
   statement {

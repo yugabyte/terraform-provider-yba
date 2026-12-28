@@ -9,7 +9,7 @@
 locals {
   # The YBA VM has no direct ingress; every connection (this install, the
   # bootstrap provider, tests) rides an IAP tunnel at fixed local ports —
-  # acctest/with-yba-tunnel.sh maps 9443 -> VM:443 and (with -s, used by the
+  # acctest/with-yba-tunnel.sh maps 9443 -> VM:443 and (with -s gcp, used by the
   # apply-gcp/destroy-gcp targets) 2222 -> VM:22.
   yba_ssh_host = "127.0.0.1"
   yba_ssh_port = 2222

@@ -22,8 +22,8 @@ ybdb_subnet_cidrs = [
   "10.0.4.0/24",
 ]
 
-# Open for now to keep CI simple; tighten to the runner's IP later.
-operator_cidr_ranges = ["0.0.0.0/0"]
+# Public subnet for the NAT gateway only.
+nat_subnet_cidr = "10.0.0.0/24"
 
 tags = {
   env             = "dev"

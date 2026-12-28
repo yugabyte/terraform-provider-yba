@@ -297,7 +297,7 @@ func testAccCheckDestroyProviderAndUniverse(cloud string) resource.TestCheckFunc
 					return utils.ErrorFromHTTPResponse(response, err, utils.TestEntity,
 						r.Primary.ID, "Destroy Check")
 				}
-			case "yba_cloud_provider":
+			case "yba_cloud_provider", "yba_aws_provider", "yba_azure_provider":
 				// Provider deletion is async; poll until it disappears rather than
 				// sleeping a fixed interval (which can false-fail and leak the
 				// provider if deletion runs long).
@@ -642,7 +642,7 @@ func universeConfigWithSoftwareVersion(
 ) string {
 	return fmt.Sprintf(`
 	data "yba_provider_key" "%[1]s_key" {
-  		provider_id = yba_cloud_provider.%[1]s.id
+  		provider_id = %[9]s.%[1]s.id
 	}
 
 	# deployment_type reads YBA's release list without refreshing it. A refresh
@@ -660,7 +660,7 @@ func universeConfigWithSoftwareVersion(
 		execution_lang = "Bash"
 		hook_text      = "#!/bin/bash\necho yba-acctest-post-node-provision\n"
 		trigger_type   = "PostNodeProvision"
-		provider_uuid  = yba_cloud_provider.%[1]s.id
+		provider_uuid  = %[9]s.%[1]s.id
 	}
 
 	resource "yba_universe" "%[1]s" {
@@ -670,8 +670,8 @@ func universeConfigWithSoftwareVersion(
     		cluster_type = "PRIMARY"
     		user_intent {
       			universe_name      = "%[2]s"
-      			provider           = yba_cloud_provider.%[1]s.id
-      			region_list        = yba_cloud_provider.%[1]s.regions[*].uuid
+      			provider           = %[9]s.%[1]s.id
+      			region_list        = %[9]s.%[1]s.regions[*].uuid
       			num_nodes          = %[3]d
       			replication_factor = 3
       			instance_type      = "%[4]s"
@@ -680,7 +680,7 @@ func universeConfigWithSoftwareVersion(
         			volume_size  = 375
         			storage_type = "%[5]s"
       			}
-				assign_public_ip              = %[9]t
+				assign_public_ip              = false
 				use_time_sync                 = true
 				enable_ysql                   = true
 				enable_node_to_node_encrypt   = true
@@ -699,7 +699,14 @@ func universeConfigWithSoftwareVersion(
   		communication_ports {}
 	}
 `, p, name, nodes, getUniverseInstanceType(p), getUniverseStorageType(p), extra,
-		softwareVersion, userIntentExtra, p != "gcp")
+		softwareVersion, userIntentExtra, getUniverseProviderResource(p))
+}
+
+func getUniverseProviderResource(p string) string {
+	if p == "azu" {
+		return "yba_azure_provider"
+	}
+	return "yba_cloud_provider"
 }
 
 func getUniverseStorageType(p string) string {
@@ -831,6 +838,9 @@ func cloudProviderAWSConfig(name string) string {
 	resource "yba_cloud_provider" "aws" {
 		code = "aws"
 		name = "%s"
+		aws_config_settings {
+			use_iam_instance_profile = true
+		}
 		regions {
 			code              = "us-west-2"
 			name              = "us-west-2"
@@ -847,6 +857,8 @@ func cloudProviderAWSConfig(name string) string {
 `, name)
 }
 
+// cloudProviderAzureConfig uses yba_azure_provider: yba_cloud_provider requires a
+// client secret for Azure, and the fixture has only a managed identity.
 func cloudProviderAzureConfig(name string) string {
 	return fmt.Sprintf(`
 	variable "AZURE_SUBNET_ID" {
@@ -859,18 +871,41 @@ func cloudProviderAzureConfig(name string) string {
 		description = "Azure vnet ID to run acceptance testing"
 	}
 
-	resource "yba_cloud_provider" "azu" {
-  		code = "azu"
-  		name        = "%s"
-  		regions {
-    		code = "westus2"
-    		name = "westus2"
-			vnet_name = var.AZURE_VNET_ID
+	variable "AZURE_SUBSCRIPTION_ID" {
+		type = string
+	}
+
+	variable "AZURE_TENANT_ID" {
+		type = string
+	}
+
+	variable "AZURE_RG" {
+		type = string
+	}
+
+	variable "AZURE_YBA_IDENTITY_CLIENT_ID" {
+		type = string
+	}
+
+	resource "yba_azure_provider" "azu" {
+		name                 = "%s"
+		subscription_id      = var.AZURE_SUBSCRIPTION_ID
+		tenant_id            = var.AZURE_TENANT_ID
+		resource_group       = var.AZURE_RG
+		client_id            = var.AZURE_YBA_IDENTITY_CLIENT_ID
+		use_managed_identity = true
+		regions {
+			code = "westus2"
+			vnet = var.AZURE_VNET_ID
 			zones {
-      			name = "westus2-1"
-	  			subnet = var.AZURE_SUBNET_ID
+				code   = "westus2-1"
+				subnet = var.AZURE_SUBNET_ID
 			}
-  		}
+		}
+		yba_managed_image_bundles {
+			arch = "x86_64"
+		}
+		air_gap_install = false
 	}
 `, name)
 }
@@ -949,17 +984,6 @@ func universeAwsConfigWithImageBundle(name string, imageBundleUUID string) strin
 
 func cloudProviderAWSConfigForVMImageUpgrade(name string) string {
 	return fmt.Sprintf(`
-	variable "AWS_ACCESS_KEY_ID" {
-		type        = string
-		description = "AWS access key ID"
-	}
-
-	variable "AWS_SECRET_ACCESS_KEY" {
-		type        = string
-		sensitive   = true
-		description = "AWS secret access key"
-	}
-
 	variable "AWS_SG_ID" {
 		type        = string
 		description = "AWS sg-id to run acceptance testing"
@@ -986,9 +1010,8 @@ func cloudProviderAWSConfigForVMImageUpgrade(name string) string {
 	}
 
 	resource "yba_aws_provider" "aws" {
-		name              = "%s"
-		access_key_id     = var.AWS_ACCESS_KEY_ID
-		secret_access_key = var.AWS_SECRET_ACCESS_KEY
+		name                     = "%s"
+		use_iam_instance_profile = true
 		regions {
 			code              = "us-west-2"
 			security_group_id = var.AWS_SG_ID
@@ -1051,7 +1074,7 @@ func universeConfigWithProviderWithImageBundle(p string, name string,
                     volume_size  = 375
                     storage_type = "%s"
                 }
-                assign_public_ip              = true
+                assign_public_ip              = false
                 use_time_sync                 = true
                 enable_ysql                   = true
                 enable_node_to_node_encrypt   = true
@@ -1081,7 +1104,7 @@ func universeConfigWithProviderWithImageBundle(p string, name string,
                     volume_size  = 375
                     storage_type = "%s"
                 }
-                assign_public_ip              = true
+                assign_public_ip              = false
                 enable_ysql                   = true
                 yb_software_version           = data.yba_release_version.release_version.id
                 access_key_code               = yba_aws_provider.%s.access_key_code

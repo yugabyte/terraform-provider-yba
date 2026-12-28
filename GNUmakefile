@@ -103,8 +103,8 @@ test: $(GOTESTSUM)
 # Run the short acceptance tier (all TestAcc* except TestAccLong*). Sources
 # acctest/env, generated locally by `make -C acctest env` or written by CI from
 # the ACCTEST_ENV secret. Set TF_ACCTEST_PREFIX to override the resource prefix.
-# The standing YBA has no direct ingress; with-yba-tunnel.sh opens the IAP
-# tunnel (same path in CI and locally) unless one is already up.
+# The standing YBAs have no direct ingress; with-yba-tunnel.sh opens a tunnel to
+# each one in the env (same path in CI and locally) unless they are already up.
 .PHONY: acctest
 acctest: install $(GOTESTSUM) acctest/env
 	@set -a; . ./acctest/env; set +a; \

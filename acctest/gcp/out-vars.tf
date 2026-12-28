@@ -46,6 +46,7 @@ locals {
     TF_VAR_GCP_SSH_USER='sa_${google_service_account.yba.unique_id}'
     TF_VAR_GCP_INSTANCE_TEMPLATE='${google_compute_instance_template.ybdb_node.name}'
     TF_VAR_GCP_SERVICE_ACCOUNT='${google_service_account.yba.email}'
+    GCP_CI_SERVICE_ACCOUNT='${google_service_account.github.email}'
     TF_VAR_GCP_NODE_SSH_KEY_B64='${base64encode(tls_private_key.ybdb_node.private_key_pem)}'
     TF_VAR_GCP_YBA_VERSION='${var.yba_version}'
     TF_VAR_GCS_BACKUP_LOCATION='gs://${google_storage_bucket.backups.name}'

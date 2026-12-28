@@ -1,8 +1,8 @@
 # Copyright 2026 YugabyteDB, Inc.
 # SPDX-License-Identifier: MPL-2.0
 #
-# Base for AWS acceptance tests: VPC, IAM (an access-key user + an instance
-# role/profile), the YBA control-plane VM + install (yba.tf), a backups S3
+# Base for AWS acceptance tests: VPC, IAM (the YBA VM's role and the CI
+# role), the YBA control-plane VM + install (yba.tf), a backups S3
 # bucket, and the `test_env` output holding the test env. Applied once, reused
 # for many `make acctest` runs.
 #
@@ -59,7 +59,7 @@ provider "aws" {
 # reach the freshly-installed YBA instead of the default localhost:9000.
 provider "yba" {
   alias = "bootstrap"
-  host  = aws_eip.yba.public_ip
+  host  = local.yba_api_host
   # Empty, so a YBA_API_KEY in the shell is not used.
   api_token = ""
 }
@@ -72,6 +72,6 @@ provider "yba" {
 # pattern as the published guide on existing YBA installations.
 provider "yba" {
   alias     = "admin"
-  host      = aws_eip.yba.public_ip
+  host      = local.yba_api_host
   api_token = yba_customer_resource.customer.api_token
 }

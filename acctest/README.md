@@ -25,20 +25,27 @@ Terraform state the first time, then runs every `TestAcc*` (skipping the long
 tier, `TestAccLong*`). Re-run `make acctest` as often as you like. To run the
 long tier (multi-node universe deploys, ~15 min each): `make acctest-long`.
 
-The standing YBA VM has **no direct internet ingress** — every connection
-(UI, API, SSH) goes through an [IAP TCP forwarding](https://cloud.google.com/iap/docs/using-tcp-forwarding)
-tunnel, which authenticates callers with IAM before any packet reaches the VM.
-The env's YBA endpoints are therefore `127.0.0.1:9443`, and `make acctest`
-opens the tunnel itself (`acctest/with-yba-tunnel.sh`, the same path CI and
-the fixture targets use) as your gcloud login, which needs
-`roles/iap.tunnelResourceAccessor` (or owner) on `byoc-dev`. No extra terminal
-is needed. Test runs carry the API leg as one
-multiplexed SSH connection over the relay (the fixture SSH key rides in the
-env), so the suite's per-process connection churn never hits the relay's
-per-connection handshake, which flakes under burst. To browse the UI, hold a
-tunnel open with:
+The standing GCP, AWS and Azure YBA VMs have **no public address and no direct
+internet ingress**. Every connection (UI, API, SSH) goes through a tunnel that
+the cloud authenticates with IAM before any packet reaches the VM:
+
+| Cloud | Tunnel | YBA endpoint |
+| ----- | ------ | ------------ |
+| GCP   | [IAP TCP forwarding](https://cloud.google.com/iap/docs/using-tcp-forwarding) | `127.0.0.1:9443` |
+| AWS   | [EC2 Instance Connect Endpoint](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html) | `127.0.0.1:9444` |
+| Azure | [Azure Bastion](https://learn.microsoft.com/azure/bastion/native-client) | `127.0.0.1:9445` |
+
+`make acctest` opens the tunnels itself (`acctest/with-yba-tunnel.sh`, the same
+path CI and the fixture targets use). No extra terminal is needed. The GCP tunnel
+opens as your gcloud login, which needs `roles/iap.tunnelResourceAccessor` (or
+owner) on `byoc-dev`. The AWS and Azure tunnels open with your `byoc-dev` AWS
+profile and your `az` login, and only when the env has those fixtures. Test runs carry each API leg as one multiplexed SSH connection (the
+fixture SSH keys ride in the env), so the suite's per-process connection churn
+never hits a relay's per-connection handshake, which flakes under burst. To
+browse a UI, load the env and hold the tunnels open:
 
 ```bash
+set -a && . ./acctest/env && set +a
 acctest/with-yba-tunnel.sh sleep 86400   # then open https://127.0.0.1:9443
 ```
 
@@ -51,6 +58,8 @@ Install these CLIs and be a member of the `byoc-dev` GCP access groups:
 
 - `terraform`, `go`, `make`
 - `gcloud` (GCP login, done by `make -C acctest auth`)
+- `aws` v2 and `az` (the AWS and Azure tunnels; the script adds the `bastion`
+  extension to `az` if it is missing)
 - `gh` (only needed for `push-github-secrets`)
 
 `make -C acctest auth` is **idempotent** — running it again when you are already
@@ -63,9 +72,9 @@ interactive), so run it yourself.
   failed`, `no usable gcloud login`, `403`): re-run `make -C acctest auth` —
   it detects expired sessions, not just missing ones.
 - **`tunnel ... did not become ready`** (or `connection refused` to
-  `127.0.0.1:9443`): check `gcloud` is installed, your login holds
-  `roles/iap.tunnelResourceAccessor` on `byoc-dev`, and the env is fresh (see
-  below).
+  `127.0.0.1:9443`): the message names the cloud. For GCP, check that `gcloud`
+  is installed and your login holds `roles/iap.tunnelResourceAccessor` on
+  `byoc-dev`. For every cloud, check that the env is fresh (see below).
 - **`connection reset by peer` or tests hanging mid-suite**: the env predates
   `YBA_SSH_PRIVATE_KEY_B64`, so the tunnel silently fell back to per-connection
   IAP forwards, which flake under test churn. Regenerate the env (below); in
@@ -97,12 +106,18 @@ authenticated `yba.admin` provider alias). That alias takes its token from the
 customer resource, so Terraform configures it only after the customer exists,
 within the same apply.
 
-For **gcp**, `apply-gcp` and `destroy-gcp` open their own IAP tunnels (API plus
-an SSH leg for the YBA install and destroy-time `yba-ctl clean` — the VM
-accepts nothing else). This works even on a first-ever apply: the tunnel legs
+For **gcp**, **aws** and **azure**, the apply and destroy targets open their own
+tunnel (API plus an SSH leg for the YBA install and destroy-time `yba-ctl clean`
+— the VM accepts nothing else). This works even on a first-ever apply: the tunnel legs
 retry until the VM exists and the installer waits for SSH, so one `apply-gcp`
-bootstraps end to end. These run as *your* gcloud login, which needs
-`roles/iap.tunnelResourceAccessor` (or project owner) on `byoc-dev`.
+bootstraps end to end. These run as *your* gcloud, aws or az login. On GCP it
+needs `roles/iap.tunnelResourceAccessor` (or project owner) on `byoc-dev`. On AWS
+and Azure the target first creates the VM's SSH key alone, because the tunnel
+needs it before the VM exists.
+
+An AWS account holds one GitHub Actions OIDC provider. If `apply-aws` fails
+because it already exists, set `create_github_oidc_provider = false` in
+`aws/terraform.tfvars`.
 
 Each cloud has its own fixture target (`apply-gcp`/`apply-azure`/`apply-aws` and
 the matching `destroy-*`). The AWS fixture authenticates with the `byoc-dev` AWS
@@ -155,13 +170,26 @@ progress on any branch, or it also deletes that run's resources.
 
 ## CI
 
+No cloud credential is stored in the env, in GitHub or in the Terraform state.
+YBA authenticates to each cloud as its own VM (a GCP service account, an AWS
+instance profile, an Azure managed identity). Each CI job signs in with the token
+that GitHub issues to it, which `acctest/<cloud>/github.tf` trusts. The env still
+holds the API tokens and SSH keys of the YBA VMs, which are of use only through
+an authenticated tunnel.
+
+The tests of the key arguments themselves (`TestAcc*_WithCredentials`, the
+`yba_cloud_provider` AWS and Azure tests, the SAS token test, and the
+encryption-at-rest tests that switch from a key) skip unless you export a key,
+for example `TF_VAR_AWS_ACCESS_KEY_ID` and `TF_VAR_AWS_SECRET_ACCESS_KEY`.
+
 CI reads the env from the `ACCTEST_ENV` GitHub Actions secret (written to
 `acctest/env`, then sourced like a local run). The job signs in to GCP as
 itself through workload identity federation, with no service account and no
 key: `acctest/gcp/github.tf` lets this repository's jobs open the IAP tunnel to
-the YBA VM and nothing else. `make acctest` then opens the tunnel the same way
+the YBA VM, and create the load balancers of one long test. `make acctest` then opens the tunnel the same way
 it does locally. Publish/refresh the secret, and the
-`GCP_WORKLOAD_IDENTITY_PROVIDER` variable the workflows sign in through, after
+variables the workflows sign in through (`GCP_WORKLOAD_IDENTITY_PROVIDER`,
+`AWS_ACCTEST_ROLE_ARN`, `AZURE_ACCTEST_*`), after
 re-applying a fixture:
 
 ```bash
@@ -173,8 +201,8 @@ make -C acctest push-github-secrets
 | Path                 | What                                                          |
 | -------------------- | ------------------------------------------------------------- |
 | `gcp/`               | GCP fixture: VPC, IAM, a YBA VM + install, a backups bucket, a Cloud KMS key and a dev-mode HashiCorp Vault VM for encryption at rest. |
-| `azure/`             | Azure fixture: RG, VNet, service principal, a YBA VM with a managed identity + install, a backups account, a key vault key for encryption at rest. |
-| `aws/`               | AWS fixture: VPC, IAM (key user + instance role), a YBA VM + install, a backups bucket, a KMS key for encryption at rest. |
+| `azure/`             | Azure fixture: RG, VNet, managed identities for YBA and CI, a YBA VM + install, a backups account, a key vault key for encryption at rest. |
+| `aws/`               | AWS fixture: VPC, IAM (instance role + CI role), a YBA VM + install, a backups bucket, a KMS key for encryption at rest. |
 | `oci/`               | OCI fixture: two VCNs in two regions, an API-key user and an instance-principal dynamic group in an identity domain, an instance configuration, a backups bucket per region with a customer secret key, a vault key for encryption at rest, and its own YBA VM + install. In `make env` once applied; see above. |
 | `resources/`         | Shared install assets (`yba-ctl.yml`, VM startup scripts).    |
 | `auth.sh`            | Logs in to GCP, Azure and AWS for byoc-dev.                   |

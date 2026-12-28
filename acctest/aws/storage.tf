@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 # Backups bucket for the S3 storage-config acceptance tests. Surfaced as
-# TF_VAR_S3_BACKUP_LOCATION (s3://<bucket>/) via test_env (out-vars.tf); the IAM
-# user/role are granted read/write on it in iam.tf.
+# TF_VAR_S3_BACKUP_LOCATION (s3://<bucket>/) via test_env (out-vars.tf); YBA's
+# role is granted read/write on it in iam.tf.
 
 # Bucket names are globally unique, 3-63 chars, lowercase. Derive one from the
 # prefix plus a random suffix rather than reusing var.prefix verbatim.

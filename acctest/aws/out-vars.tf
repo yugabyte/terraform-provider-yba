@@ -9,12 +9,14 @@
 #
 # The yba_aws_provider resource takes the security group / VPC / subnet by *ID*
 # (see internal/provider/aws/resource_aws_provider.go), so the SG/VPC/subnet
-# vars are IDs. The access key id/secret are what YBA uses to authenticate.
+# vars are IDs. There is no
+# AWS credential here: YBA uses its instance profile.
+#
+# The YBA endpoint is tunnel-local: the VM has no public address. with-yba-tunnel.sh
+# opens the tunnel with the caller's own AWS login and AWS_YBA_SSH_*.
 
 locals {
   test_env = <<-EOT
-    TF_VAR_AWS_ACCESS_KEY_ID='${aws_iam_access_key.yba.id}'
-    TF_VAR_AWS_SECRET_ACCESS_KEY='${aws_iam_access_key.yba.secret}'
     TF_VAR_AWS_SG_ID='${aws_security_group.main.id}'
     TF_VAR_AWS_VPC_ID='${aws_vpc.main.id}'
     TF_VAR_AWS_ZONE_SUBNET_ID='${aws_subnet.ybdb[0].id}'
@@ -24,10 +26,10 @@ locals {
     TF_VAR_AWS_AMI_ID_OLD='${data.aws_ami.almalinux_prev.id}'
     TF_VAR_S3_BACKUP_LOCATION='s3://${aws_s3_bucket.backups.bucket}'
     TF_VAR_AWS_EAR_KEY_ARN='${aws_kms_key.ear.arn}'
-    TF_VAR_AWS_YBA_HOST='${aws_eip.yba.public_ip}'
+    TF_VAR_AWS_YBA_HOST='${local.yba_api_host}'
     TF_VAR_AWS_YBA_API_KEY='${yba_customer_resource.customer.api_token}'
-    AWS_ACCESS_KEY_ID='${aws_iam_access_key.yba.id}'
-    AWS_SECRET_ACCESS_KEY='${aws_iam_access_key.yba.secret}'
+    AWS_YBA_SSH_USER='${var.yba_admin_user}'
+    AWS_YBA_SSH_PRIVATE_KEY_B64='${base64encode(tls_private_key.yba.private_key_openssh)}'
   EOT
 }
 
@@ -35,11 +37,12 @@ locals {
 output "test_env" {
   description = "Acceptance-test env (TF_VAR_AWS_*) as KEY='value' lines."
   value       = local.test_env
-  sensitive   = true # contains the AWS secret key and the YBA API key
+  sensitive   = true # contains the YBA API key and the YBA VM SSH key
 }
 
 output "yba_url" {
-  value = "https://${aws_eip.yba.public_ip}"
+  description = "YBA UI/API endpoint; reachable only while a tunnel is up (acctest/with-yba-tunnel.sh)."
+  value       = "https://${local.yba_api_host}"
 }
 
 output "yba_username" {
@@ -51,4 +54,18 @@ output "yba_password" {
   description = "Password of the initial YBA superuser."
   value       = random_password.customer.result
   sensitive   = true
+}
+
+# with-yba-tunnel.sh -s aws reads it to open the tunnel during an apply or a
+# destroy, before there is an acctest/env.
+output "yba_ssh_private_key_b64" {
+  description = "Private SSH key of the YBA VM, base64-encoded."
+  value       = base64encode(tls_private_key.yba.private_key_openssh)
+  sensitive   = true
+}
+
+# Pushed to the AWS_ACCTEST_ROLE_ARN repository variable; not a secret.
+output "github_role_arn" {
+  description = "IAM role that the acceptance-test workflows assume."
+  value       = aws_iam_role.github.arn
 }
