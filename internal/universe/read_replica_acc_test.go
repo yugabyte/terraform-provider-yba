@@ -93,8 +93,8 @@ func readReplicaBlock(p, name string) string {
 			cluster_type = "ASYNC"
 			user_intent {
 				universe_name      = "%[2]s"
-				provider           = yba_cloud_provider.%[1]s.id
-				region_list        = yba_cloud_provider.%[1]s.regions[*].uuid
+				provider           = %[5]s.%[1]s.id
+				region_list        = %[5]s.%[1]s.regions[*].uuid
 				num_nodes          = 1
 				replication_factor = 1
 				instance_type      = "%[3]s"
@@ -103,7 +103,7 @@ func readReplicaBlock(p, name string) string {
 					volume_size  = 375
 					storage_type = "%[4]s"
 				}
-				assign_public_ip              = true
+				assign_public_ip              = false
 				use_time_sync                 = true
 				enable_ysql                   = true
 				enable_node_to_node_encrypt   = true
@@ -116,7 +116,8 @@ func readReplicaBlock(p, name string) string {
 					"yb_dept"   = "dev"
 				}
 			}
-		}`, p, name, getUniverseInstanceType(p), getUniverseStorageType(p))
+		}`, p, name, getUniverseInstanceType(p), getUniverseStorageType(p),
+		getUniverseProviderResource(p))
 }
 
 // addReadReplicaOutOfBand adds a one-node read replica to universe through the
