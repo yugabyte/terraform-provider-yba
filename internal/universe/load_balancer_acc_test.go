@@ -307,7 +307,7 @@ func TestAccLong_UniverseLoadBalancerConfig_GCP(t *testing.T) {
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck: func() {
 			acctest.TestAccPreCheckGCPUniverse(t)
-			acctest.TestAccPreCheckGoogleLoadBalancer(t)
+			acctest.TestAccPreCheckGoogleLogin(t)
 			acctest.TestAccPreCheckCloudYBA(t, "GCP")
 		},
 		ProviderFactories: acctest.ProviderFactories,

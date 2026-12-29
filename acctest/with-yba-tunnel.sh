@@ -113,8 +113,8 @@ not_ready() {
 }
 ready() { [ -z "$(not_ready)" ]; }
 
-# In CI, sign the google provider of the load balancer test in as the keyless
-# service account of acctest/gcp/github.tf, for one hour. Locally it uses your
+# In CI, sign the google provider of the load balancer and OS image upgrade tests
+# in as the keyless service account of acctest/gcp/github.tf, for one hour. Locally it uses your
 # login.
 google_test_login() {
   [ -n "${GITHUB_ACTIONS:-}" ] && [ -n "${GCP_CI_SERVICE_ACCOUNT:-}" ] || return 0

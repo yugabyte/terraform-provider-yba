@@ -6,8 +6,8 @@
 # through the pool below, and the job's own federated identity opens the IAP
 # tunnel to the YBA VM.
 #
-# One long test also creates load balancers itself. For that the job impersonates
-# the keyless service account at the end of this file.
+# Two long tests also create Google resources themselves. For that the job
+# impersonates the keyless service account below.
 #
 # Every job of the repository holds the same access: a pull request, a push to
 # main and a manual dispatch on any branch all run the suite. That is the reach
@@ -76,10 +76,9 @@ resource "google_compute_instance_iam_member" "github_tunnel_target" {
   member        = local.github_principal_set
 }
 
-# The account that TestAccLong_UniverseLoadBalancerConfig_GCP creates its load
-# balancers as. An organization policy denies Compute Engine admin roles to
-# service accounts, so TestAccLong_YBA_GCP_OSImageUpgrade, which creates VMs,
-# runs locally only.
+# Used by TestAccLong_UniverseLoadBalancerConfig_GCP and
+# TestAccLong_YBA_GCP_OSImageUpgrade. Custom roles, because an organization policy
+# denies Compute Engine admin roles to service accounts.
 resource "google_service_account" "github" {
   account_id   = "${var.prefix}-github"
   display_name = "Acceptance-test GitHub jobs"
@@ -121,4 +120,105 @@ resource "google_project_iam_member" "github" {
   project = var.gcp_project_id
   role    = google_project_iam_custom_role.github_load_balancers.name
   member  = "serviceAccount:${google_service_account.github.email}"
+}
+
+# TestAccLong_YBA_GCP_OSImageUpgrade. The name conditions limit direct calls only,
+# they are not a security boundary: the VM runs as the YBA account
+# (github_attaches_yba), and its yba_nodes role covers every VM and disk in the
+# project. The job already reaches that account through the YBA VM's SSH key in
+# ACCTEST_ENV.
+locals {
+  os_upgrade_name_prefix = "acc-osupgrade-"
+  os_upgrade_zone_path   = "projects/${var.gcp_project_id}/zones/${var.gcp_region}-a"
+
+  os_upgrade_vm_condition = "resource.name.startsWith(\"${local.os_upgrade_zone_path}/instances/${local.os_upgrade_name_prefix}\")"
+}
+
+resource "google_project_iam_custom_role" "github_os_upgrade_vm" {
+  role_id     = "${local.role_prefix}.githubOsUpgradeVm"
+  title       = "Acceptance-test GitHub OS upgrade VM"
+  description = "Create and delete the throwaway YBA VM and disks of the OS image upgrade test"
+
+  permissions = [
+    "compute.instances.create",
+    "compute.instances.delete",
+    "compute.instances.get",
+    "compute.instances.setMetadata",
+    "compute.instances.setLabels",
+    "compute.instances.setServiceAccount",
+    "compute.instances.attachDisk",
+    "compute.instances.detachDisk",
+    "compute.disks.create",
+    "compute.disks.delete",
+    "compute.disks.get",
+    "compute.disks.setLabels",
+    "compute.disks.use",
+  ]
+}
+
+resource "google_project_iam_member" "github_os_upgrade_vm" {
+  project = var.gcp_project_id
+  role    = google_project_iam_custom_role.github_os_upgrade_vm.name
+  member  = "serviceAccount:${google_service_account.github.email}"
+
+  condition {
+    title      = "os-upgrade-test-vm-only"
+    expression = "${local.os_upgrade_vm_condition} || resource.name.startsWith(\"${local.os_upgrade_zone_path}/disks/${local.os_upgrade_name_prefix}\")"
+  }
+}
+
+# Separate role: zones, operations and addresses take no name condition.
+resource "google_project_iam_custom_role" "github_os_upgrade_shared" {
+  role_id     = "${local.role_prefix}.githubOsUpgradeShared"
+  title       = "Acceptance-test GitHub OS upgrade lookups"
+  description = "Read zones and operations, and place the OS image upgrade test VM on its reserved address"
+
+  permissions = [
+    "compute.zones.get",
+    "compute.zoneOperations.get",
+    "compute.addresses.useInternal",
+  ]
+}
+
+resource "google_project_iam_member" "github_os_upgrade_shared" {
+  project = var.gcp_project_id
+  role    = google_project_iam_custom_role.github_os_upgrade_shared.name
+  member  = "serviceAccount:${google_service_account.github.email}"
+}
+
+# The throwaway YBA uses this account as host credentials.
+resource "google_service_account_iam_member" "github_attaches_yba" {
+  service_account_id = google_service_account.yba.name
+  role               = google_project_iam_custom_role.yba_act_as.name
+  member             = "serviceAccount:${google_service_account.github.email}"
+}
+
+# Reserved here because the tunnel grant must name it before the VM exists.
+resource "google_compute_address" "os_upgrade" {
+  name         = "${var.prefix}-os-upgrade"
+  region       = var.gcp_region
+  address_type = "INTERNAL"
+  subnetwork   = google_compute_subnetwork.ybdb.id
+}
+
+resource "google_project_iam_member" "github_os_upgrade_tunnel" {
+  project = var.gcp_project_id
+  role    = "roles/iap.tunnelResourceAccessor"
+  member  = local.github_principal_set
+
+  condition {
+    title      = "os-upgrade-test-vm-only"
+    expression = "destination.ip == \"${google_compute_address.os_upgrade.address}\" && (destination.port == 22 || destination.port == 443)"
+  }
+}
+
+resource "google_project_iam_member" "github_os_upgrade_tunnel_target" {
+  project = var.gcp_project_id
+  role    = google_project_iam_custom_role.tunnel_target.name
+  member  = local.github_principal_set
+
+  condition {
+    title      = "os-upgrade-test-vm-only"
+    expression = local.os_upgrade_vm_condition
+  }
 }
