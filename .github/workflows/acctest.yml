@@ -1,12 +1,22 @@
 name: Acceptance Tests
 on:
+  # Documentation cannot change a test result, and each run holds the shared
+  # fixture. Anything not listed in paths-ignore runs the tests.
   push:
     branches:
       - main
+    paths-ignore:
+      - "**/*.md"
+      - "templates/**"
+      - "examples/**"
   # pull_request_target, not pull_request: Dependabot-triggered runs only see
   # the separate Dependabot secrets store, so ACCTEST_ENV would be empty.
   # Definition loads from main — PR edits to this file don't affect PR runs.
   pull_request_target:
+    paths-ignore:
+      - "**/*.md"
+      - "templates/**"
+      - "examples/**"
   workflow_dispatch:
 
 concurrency:

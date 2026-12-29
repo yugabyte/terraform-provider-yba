@@ -4,9 +4,14 @@ name: Acceptance Tests (Long)
 # to main, and on manual dispatch so a developer can exercise it against a PR
 # branch from the Actions tab (or `gh workflow run acctest-long.yml --ref <branch>`).
 on:
+  # Same paths-ignore as acctest.yml.
   push:
     branches:
       - main
+    paths-ignore:
+      - "**/*.md"
+      - "templates/**"
+      - "examples/**"
   workflow_dispatch:
 
 concurrency:
