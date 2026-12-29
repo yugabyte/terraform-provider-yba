@@ -310,13 +310,10 @@ func TestAccPreCheckGCPUniverse(t *testing.T) {
 	}
 }
 
-// TestAccPreCheckGoogleADC skips unless Google Application Default Credentials
-// are available to the test process: GOOGLE_APPLICATION_CREDENTIALS, or the
-// file `gcloud auth application-default login` writes. Use it for tests whose
-// config creates Google resources itself through the google provider. CI has no
-// such credentials, so these tests run locally.
-func TestAccPreCheckGoogleADC(t *testing.T) {
-	if os.Getenv(googleAppCredsEnv) != "" {
+// TestAccPreCheckGoogleLogin skips unless the google provider can sign in: with
+// the token with-yba-tunnel.sh sets in CI, or Application Default Credentials.
+func TestAccPreCheckGoogleLogin(t *testing.T) {
+	if os.Getenv("GOOGLE_OAUTH_ACCESS_TOKEN") != "" || os.Getenv(googleAppCredsEnv) != "" {
 		return
 	}
 	dir := os.Getenv("CLOUDSDK_CONFIG")
@@ -330,15 +327,6 @@ func TestAccPreCheckGoogleADC(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "application_default_credentials.json")); err != nil {
 		t.Skip("no Google Application Default Credentials; skipping a test that " +
 			"creates Google resources itself")
-	}
-}
-
-// TestAccPreCheckGoogleLoadBalancer is TestAccPreCheckGoogleADC for a test that
-// creates only load balancers. It also accepts GOOGLE_OAUTH_ACCESS_TOKEN, which
-// with-yba-tunnel.sh sets in CI for an account that can create nothing else.
-func TestAccPreCheckGoogleLoadBalancer(t *testing.T) {
-	if os.Getenv("GOOGLE_OAUTH_ACCESS_TOKEN") == "" {
-		TestAccPreCheckGoogleADC(t)
 	}
 }
 

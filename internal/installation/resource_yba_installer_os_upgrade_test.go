@@ -23,19 +23,22 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	sdkacctest "github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 
 	"github.com/yugabyte/terraform-provider-yba/internal/acctest"
 	"github.com/yugabyte/terraform-provider-yba/internal/api"
 )
+
+// Must match os_upgrade_name_prefix in acctest/gcp/github.tf, or CI is denied.
+const osUpgradeNamePrefix = "acc-osupgrade-"
 
 // TestAccLong_YBA_GCP_OSImageUpgrade proves YBA survives a host reimage. It
 // stands up its own throwaway YBA on a fresh GCP VM (never the shared standing
@@ -51,9 +54,8 @@ import (
 // The VM has no public address and runs OS Login, like the fixture's own YBA
 // VM: the test reaches SSH and the YBA API through IAP tunnels it opens itself,
 // and the startup script creates the installer's user. The VM runs as the
-// fixture's service account, which YBA uses as host credentials. The test
-// creates Google resources itself, so it needs Application Default
-// Credentials and runs locally, not in CI.
+// fixture's service account, which YBA uses as host credentials. One run at
+// a time: the VM uses the one address the fixture reserves.
 func TestAccLong_YBA_GCP_OSImageUpgrade(t *testing.T) {
 	ybaVersion := os.Getenv("TF_VAR_GCP_YBA_VERSION")
 	licensePath := repoPath("yugabyte_anywhere.lic")
@@ -64,7 +66,7 @@ func TestAccLong_YBA_GCP_OSImageUpgrade(t *testing.T) {
 	var instanceIDBefore, instanceIDAfter string
 	var bootImageBefore, bootImageAfter string
 
-	name := gcpSafeName(acctest.RandomName("ybaosup"))
+	name := osUpgradeNamePrefix + sdkacctest.RandString(12)
 
 	// Checked before resource.Test, not in PreCheck: the step configs carry
 	// the tunnels' local ports, and the SDK builds them before PreCheck runs.
@@ -72,9 +74,12 @@ func TestAccLong_YBA_GCP_OSImageUpgrade(t *testing.T) {
 		t.Skip("TF_ACC not set; skipping YBA OS-image-upgrade test")
 	}
 	acctest.TestAccPreCheckGCPHostCredentials(t)
-	acctest.TestAccPreCheckGoogleADC(t)
+	acctest.TestAccPreCheckGoogleLogin(t)
 	if os.Getenv("TF_VAR_GCP_SERVICE_ACCOUNT") == "" {
 		t.Skip("TF_VAR_GCP_SERVICE_ACCOUNT not set; skipping YBA OS-image-upgrade test")
+	}
+	if os.Getenv("TF_VAR_GCP_OS_UPGRADE_ADDRESS") == "" {
+		t.Skip("TF_VAR_GCP_OS_UPGRADE_ADDRESS not set; skipping YBA OS-image-upgrade test")
 	}
 	if _, err := exec.LookPath("gcloud"); err != nil {
 		t.Skip("gcloud not found; skipping YBA OS-image-upgrade test")
@@ -292,6 +297,8 @@ variable "GCP_SUBNETWORK"  { type = string }
 
 variable "GCP_SERVICE_ACCOUNT" { type = string }
 
+variable "GCP_OS_UPGRADE_ADDRESS" { type = string }
+
 provider "google" {
   project = var.GCP_PROJECT_ID
   region  = var.GCP_REGION
@@ -340,14 +347,6 @@ resource "tls_private_key" "yba" {
   rsa_bits  = 4096
 }
 
-# Static internal IP so the YBA address stays constant across the VM reimage.
-resource "google_compute_address" "yba" {
-  name         = "%[1]s"
-  region       = var.GCP_REGION
-  address_type = "INTERNAL"
-  subnetwork   = var.GCP_SUBNETWORK
-}
-
 # NOT recreated when the boot image changes: /opt/yugabyte/data outliving the
 # reimage is the point of the test.
 resource "google_compute_disk" "data" {
@@ -386,7 +385,7 @@ resource "google_compute_instance" "yba" {
   network_interface {
     network    = var.GCP_VPC_NETWORK
     subnetwork = var.GCP_SUBNETWORK
-    network_ip = google_compute_address.yba.address
+    network_ip = var.GCP_OS_UPGRADE_ADDRESS
   }
 
   # OS Login ignores ssh-keys metadata, so the startup script creates the
@@ -508,19 +507,6 @@ func repoPath(parts ...string) string {
 	}
 	root := filepath.Join(filepath.Dir(thisFile), "..", "..")
 	return filepath.Join(append([]string{root}, parts...)...)
-}
-
-var gcpNameInvalid = regexp.MustCompile(`[^a-z0-9-]`)
-
-// gcpSafeName coerces a random name to GCP naming rules: lowercase [a-z0-9-],
-// starting with a letter.
-func gcpSafeName(s string) string {
-	s = gcpNameInvalid.ReplaceAllString(strings.ToLower(s), "-")
-	s = strings.Trim(s, "-")
-	if s == "" || s[0] < 'a' || s[0] > 'z' {
-		s = "yba-" + s
-	}
-	return s
 }
 
 // startIAPTunnel forwards a free local port to port on the GCP VM vm through

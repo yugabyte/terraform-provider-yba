@@ -195,8 +195,9 @@ CI reads the env from the `ACCTEST_ENV` GitHub Actions secret (written to
 `acctest/env`, then sourced like a local run). The job signs in to GCP as
 itself through workload identity federation, with no service account and no
 key: `acctest/gcp/github.tf` lets this repository's jobs open the IAP tunnel to
-the YBA VM, and create the load balancers of one long test. `make acctest` then opens the tunnel the same way
-it does locally. Publish/refresh the secret, and the
+the YBA VM. For the two long tests that create Google resources, the job gets a
+one-hour token of the keyless service account in the same file. `make acctest`
+then opens the tunnel the same way it does locally. Publish/refresh the secret, and the
 variables the workflows sign in through (`GCP_WORKLOAD_IDENTITY_PROVIDER`,
 `AWS_ACCTEST_ROLE_ARN`, `AZURE_ACCTEST_*`), after
 re-applying a fixture:
@@ -224,3 +225,5 @@ Tests name resources `<prefix>-<kind>-<random>` so parallel runs do not collide.
 The prefix is `TF_ACCTEST_PREFIX` if set, otherwise `acc-<branch>` using the
 branch's last path segment (`user/feature` becomes `feature`). The branch comes
 from `GITHUB_HEAD_REF` / `GITHUB_REF_NAME` in CI, else the local git branch.
+The OS image upgrade test uses `acc-osupgrade-<random>` instead, because the
+permissions of the CI account match on that name.
