@@ -111,7 +111,7 @@ jobs:
 
       - name: Authenticate to Azure
         if: vars.AZURE_ACCTEST_CLIENT_ID != ''
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_ACCTEST_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_ACCTEST_TENANT_ID }}
