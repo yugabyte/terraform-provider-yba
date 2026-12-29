@@ -652,6 +652,7 @@ func getClusterByType(clusters []client.Cluster, clusterType string) (client.Clu
 func resourceUniverseDiff() schema.CustomizeDiffFunc {
 	return customdiff.All(
 		validateEncryptionAtRestDiff,
+		validateReadReplicaMatchesPrimary,
 		customdiff.ValidateValue("clusters", func(ctx context.Context, value,
 			meta interface{}) error {
 			// Exactly one PRIMARY cluster and at most one ASYNC cluster are allowed.
@@ -684,20 +685,7 @@ func resourceUniverseDiff() schema.CustomizeDiffFunc {
 			}
 			return nil
 		}),
-		customdiff.ValidateChange(
-			"clusters",
-			func(ctx context.Context, old, new, m interface{}) error {
-				// if not a new universe, prevent adding read replicas
-				newClusterSet := buildClusters(new.([]interface{}))
-				if len(old.([]interface{})) != 0 {
-					oldClusterSet := buildClusters(old.([]interface{}))
-					if len(oldClusterSet) < len(newClusterSet) {
-						return errors.New("Cannot add Read Replica to existing universe")
-					}
-				}
-				return nil
-			},
-		),
+		customdiff.ValidateChange("clusters", validateReadReplicaOrder),
 		customdiff.ValidateChange(
 			"clusters",
 			func(ctx context.Context, old, new, m interface{}) error {
@@ -2559,29 +2547,7 @@ func resourceUniverseDiff() schema.CustomizeDiffFunc {
 			},
 		),
 
-		// aws_arn_string changes require a full node replacement in AWS.
-		// Remove this block when aws_arn_string update (or force-replace) is implemented.
-		customdiff.ValidateChange("clusters",
-			func(ctx context.Context, old, new, m interface{}) error {
-				if len(old.([]interface{})) == 0 {
-					return nil
-				}
-				oldClusters := buildClusters(old.([]interface{}))
-				newClusters := buildClusters(new.([]interface{}))
-				for i, oldCl := range oldClusters {
-					if i >= len(newClusters) {
-						continue
-					}
-					newCl := newClusters[i]
-					if oldCl.UserIntent.GetAwsArnString() != newCl.UserIntent.GetAwsArnString() {
-						return errors.New(
-							"aws_arn_string cannot be changed after universe creation: " +
-								"update support is not yet implemented in this provider version")
-					}
-				}
-				return nil
-			},
-		),
+		customdiff.ValidateChange("clusters", validateAwsArnUnchanged),
 
 		// YBA ConfigureYSQL/ConfigureYCQL APIs: ysql_password, ycql_password.
 		// The provider does not call those APIs, so a password change in config
@@ -3761,6 +3727,13 @@ func resourceUniverseUpdate(
 
 	// True once a cluster edit dispatches with communication_ports bundled in.
 	portsBundledInClusterEdit := false
+	// addedCluster is the index of the read replica that this apply adds, or
+	// -1. It is created after every other edit except encryption at rest, so
+	// that it joins the universe as the config leaves it: YBA requires the
+	// primary's software version and API and encryption settings, and the new
+	// nodes take the universe's ports and certificates. A later ports update
+	// would move them, and a later certificate rotation would restart them.
+	addedCluster := -1
 	if d.HasChange("clusters") {
 		clusters := d.Get("clusters").([]interface{})
 		priorRaw, _ := d.GetChange("clusters")
@@ -3842,10 +3815,7 @@ func resourceUniverseUpdate(
 			tflog.Error(ctx, "Cannot have more than 1 Read only cluster")
 		} else {
 			if len(updateUni.UniverseDetails.Clusters) < len(clusters) {
-				tflog.Error(
-					ctx,
-					"Currently not supporting adding Read Replicas after universe creation",
-				)
+				addedCluster = len(clusters) - 1
 			} else if len(updateUni.UniverseDetails.Clusters) > len(clusters) {
 				var clusterUUID string
 				for _, v := range updateUni.UniverseDetails.Clusters {
@@ -3884,7 +3854,7 @@ func resourceUniverseUpdate(
 			}
 		}
 		for i, v := range clusters {
-			if !d.HasChange(fmt.Sprintf("clusters.%d", i)) {
+			if i == addedCluster || !d.HasChange(fmt.Sprintf("clusters.%d", i)) {
 				continue
 			}
 			cluster := v.(map[string]interface{})
@@ -4836,6 +4806,12 @@ func resourceUniverseUpdate(
 		return certDiags
 	}
 	certsRotated = true
+
+	if addedCluster >= 0 {
+		if diagErr := addReadReplica(ctx, c, cUUID, d, addedCluster); diagErr != nil {
+			return diagErr
+		}
+	}
 
 	// Encryption-at-rest changes take the universe lock like any other task
 	// and never restart nodes, so they run after every restarting operation.
