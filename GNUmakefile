@@ -87,13 +87,33 @@ documents docs:
 #   - tfplugindocs validate (Terraform Registry doc rules)
 #   - markdownlint (markdown hygiene; config in .markdownlint.yaml)
 #   - misspell (common English typos in docs/, templates/, and examples/)
+#   - lint-docs-index (the landing page lists every resource and data source)
 .PHONY: lint-docs
-lint-docs:
+lint-docs: lint-docs-index
 	$(MAKE) documents
 	@test -z "$$(git status --porcelain -- docs/)" || { git status --porcelain -- docs/; echo "docs/ out of sync (incl. new/untracked) - run 'make docs' and commit"; exit 1; }
 	go run github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs validate --provider-name yba
 	npx --yes markdownlint-cli2@$(MARKDOWNLINT_CLI2_VERSION) "docs/**/*.md"
 	go run github.com/client9/misspell/cmd/misspell -error docs templates examples
+
+# The lists in templates/index.md are written by hand. Compare them with the
+# pages in docs/, both ways, because the Registry freezes each version's docs.
+.PHONY: lint-docs-index
+lint-docs-index:
+	@rc=0; for dir in data-sources resources; do \
+		case $$dir in \
+			data-sources) range='/^- Data Sources:/,/^- Resources:/p' ;; \
+			resources) range='/^- Resources:/,/^Configure the provider/p' ;; \
+		esac; \
+		listed=$$(sed -n "$$range" templates/index.md | sed -nE 's/^  - .*\((yba_[a-z0-9_]+)\)$$/\1/p'); \
+		for page in docs/$$dir/*.md; do \
+			name=yba_$$(basename $$page .md); \
+			echo "$$listed" | grep -qx "$$name" || { echo "templates/index.md: $$dir list has no line for $$name"; rc=1; }; \
+		done; \
+		for name in $$listed; do \
+			[ -f "docs/$$dir/$${name#yba_}.md" ] || { echo "templates/index.md: $$dir list names $$name, which has no page"; rc=1; }; \
+		done; \
+	done; exit $$rc
 
 # Run unit tests (no YBA or cloud credentials required)
 .PHONY: test
