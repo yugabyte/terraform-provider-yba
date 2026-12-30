@@ -14,11 +14,12 @@ description: |-
 
 The details for configuration are available in the [YugabyteDB Anywhere Create YugabyteDB universe deployments](https://docs.yugabyte.com/stable/yugabyte-platform/create-deployments/) and [YugabyteDB Anywhere Manage YugabyteDB universe deployments](https://docs.yugabyte.com/stable/yugabyte-platform/manage-deployments/).
 
-~> **Note:** To add a read replica to an existing universe, add an `ASYNC` `clusters` block
-after the `PRIMARY` block. A read replica that was created outside Terraform (in the
-YugabyteDB Anywhere UI or API) is not in the configuration, and the next `terraform apply`
-deletes it. To keep it, run `terraform apply -refresh-only` to save the read replica in the
-state. Then add an `ASYNC` block with the values that `terraform state show` gives for it.
+~> **Note:** To add a read replica, add an `ASYNC` `clusters` block after the `PRIMARY` block.
+You can add it when you create the universe or later. A read replica that was created
+outside Terraform (in the YugabyteDB Anywhere UI or API) is not in the configuration, and
+the next `terraform apply` deletes it. To keep it, run `terraform apply -refresh-only` to
+save the read replica in the state. Then add an `ASYNC` block with the values that
+`terraform state show` gives for it.
 `terraform plan` then shows no change for the read replica.
 
 The [Universe Edit Actions](../guides/universe-edit-actions.md) guide describes every

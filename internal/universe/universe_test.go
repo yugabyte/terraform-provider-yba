@@ -924,10 +924,21 @@ func cloudProviderAzureConfig(name string) string {
 `, name)
 }
 
+// TestAccLong_Universe_AWS_VMImageUpgrade creates a universe and its read
+// replica in one apply, upgrades the VM image of both clusters, and imports the
+// universe.
+//
+// The primary has a cloud_list and the read replica has none, so the create
+// request sends userAZSelected with an ASYNC cluster that has no placement. On
+// create, YBA configures each cluster and makes the placement that a cluster
+// lacks (UniverseClustersController.createAllClusters,
+// PlacementInfoUtil.updateUniverseDefinition).
 func TestAccLong_Universe_AWS_VMImageUpgrade(t *testing.T) {
 	var universeBefore, universeAfter client.UniverseResp
 
 	rName := acctest.RandomName("aws-universe")
+	upgraded := universeAwsConfigWithImageBundle(rName,
+		"${yba_aws_provider.aws.image_bundles[1].uuid}")
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck: func() {
 			acctest.TestAccPreCheckAWS(t)
@@ -935,7 +946,7 @@ func TestAccLong_Universe_AWS_VMImageUpgrade(t *testing.T) {
 		},
 		ProviderFactories: acctest.ProviderFactories,
 		CheckDestroy:      testAccCheckDestroyProviderAndUniverse("AWS"),
-		Steps: []resource.TestStep{
+		Steps: append([]resource.TestStep{
 			{
 				Config: universeAwsConfigWithImageBundle(rName,
 					"${yba_aws_provider.aws.image_bundles[0].uuid}"),
@@ -944,14 +955,14 @@ func TestAccLong_Universe_AWS_VMImageUpgrade(t *testing.T) {
 				),
 			},
 			{
-				Config: universeAwsConfigWithImageBundle(rName,
-					"${yba_aws_provider.aws.image_bundles[1].uuid}"),
+				Config: upgraded,
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckUniverseExists("AWS", "yba_universe.aws", &universeAfter),
 					testAccCheckImageBundleUpdated(&universeBefore, &universeAfter),
 				),
 			},
-		},
+		}, acctest.ImportPlanSteps(t, "yba_universe.aws", upgraded,
+			acctest.ImportPlanOptions{})...),
 	})
 }
 
@@ -1075,6 +1086,17 @@ func universeConfigWithProviderWithImageBundle(p string, name string,
     resource "yba_universe" "%s" {
         clusters {
             cluster_type = "PRIMARY"
+            cloud_list {
+                provider = yba_aws_provider.%s.id
+                region_list {
+                    code = "us-west-2"
+                    az_list {
+                        code               = "us-west-2a"
+                        num_nodes          = 1
+                        replication_factor = 1
+                    }
+                }
+            }
             user_intent {
                 universe_name      = "%s"
                 provider           = yba_aws_provider.%s.id
@@ -1128,7 +1150,7 @@ func universeConfigWithProviderWithImageBundle(p string, name string,
     }
 `,
 		// PRIMARY cluster
-		p, p, name, p, p, getUniverseInstanceType(p), imageBundleUUID,
+		p, p, p, name, p, p, getUniverseInstanceType(p), imageBundleUUID,
 		getUniverseStorageType(p), p,
 		// ASYNC cluster
 		name, p, p, getUniverseInstanceType(p), imageBundleUUID,
