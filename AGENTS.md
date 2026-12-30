@@ -59,7 +59,7 @@ The build system is `GNUmakefile`. Key targets:
 | --- | --- |
 | `make install` | Build + install to `~/.terraform.d/plugins/...` and write a `dev_overrides` `.terraformrc`. |
 | `make test` | Unit tests via `gotestsum` (`./... -skip '^TestAcc'`) — no YBA, no creds, fast. |
-| `make acctest` | Acceptance tests (`TF_ACC=1`, live YBA + cloud creds, slow). Use `make acctest-long` for the ~15-min universe tests. |
+| `make acctest` | Acceptance tests (`TF_ACC=1`, live YBA + cloud creds, slow). Use `make acctest-long` for the universe tests (about 40 min). CI runs that long tier on every push to `main`, except one that changes only Markdown, `templates/` or `examples/`. |
 | `make documents` (`make docs`) | Regenerate `docs/` from `templates/` + schema via `tfplugindocs`. **Run after every schema change** and commit the diff. |
 | `make fmt` | Format / auto-fix Go (`golines`, 100-col); alias of `lint-fix`. |
 | `make fmtTf` | `terraform fmt -recursive`. |
@@ -74,9 +74,11 @@ is trivial to catch locally first, so always run `make lint` (or at minimum
 `golangci-lint run ./...`) before committing. This applies to **every** Go file
 the change touches, including pre-existing lint issues in files you edit:
 `golines` (100-col) and `staticcheck` are the usual offenders. Auto-fix
-formatting with `golangci-lint fmt ./...` (or `make fmt`); for an unavoidable
-deprecated-API use, add a narrowly-scoped `//nolint:<linter> // <reason>` rather
-than leaving the build red.
+formatting only in the files the change touches, with `golangci-lint fmt
+<files>`; `golangci-lint fmt ./...` also rewrites files the change does not
+touch (see Change scope). For an unavoidable deprecated-API use, add a
+narrowly-scoped `//nolint:<linter> // <reason>` rather than leaving the build
+red.
 
 ## Resource Design (non-negotiable)
 
