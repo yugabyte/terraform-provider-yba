@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,6 +74,61 @@ func readReplicaSteps(
 	}
 	return append(steps, acctest.ImportPlanSteps(t, res, config(true),
 		acctest.ImportPlanOptions{})...)
+}
+
+// TestAccLong_Universe_AWS_CreateWithReadReplica creates a universe and its
+// read replica in one apply, then imports it.
+//
+// The primary has a cloud_list and the read replica has none, so the request
+// sends userAZSelected with an ASYNC cluster that has no placement. On create,
+// YBA configures each cluster and makes the placement that a cluster lacks
+// (UniverseClustersController.createAllClusters,
+// PlacementInfoUtil.updateUniverseDefinition).
+func TestAccLong_Universe_AWS_CreateWithReadReplica(t *testing.T) {
+	var universe client.UniverseResp
+
+	rName := acctest.RandomName("aws-rr-universe")
+	config := universeAwsConfigCreateWithReadReplica(rName)
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck: func() {
+			acctest.TestAccPreCheckAWS(t)
+			acctest.TestAccPreCheckCloudYBA(t, "AWS")
+		},
+		ProviderFactories: acctest.ProviderFactories,
+		CheckDestroy:      testAccCheckDestroyProviderAndUniverse("AWS"),
+		Steps: append([]resource.TestStep{
+			{
+				Config: config,
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckUniverseExists("AWS", "yba_universe.aws", &universe),
+					testAccCheckNumClusters(&universe, 2),
+				),
+			},
+		}, acctest.ImportPlanSteps(t, "yba_universe.aws", config,
+			acctest.ImportPlanOptions{})...),
+	})
+}
+
+// universeAwsConfigCreateWithReadReplica is universeAwsConfigWithNodes with a
+// cloud_list on the primary and the read replica of readReplicaBlock.
+func universeAwsConfigCreateWithReadReplica(name string) string {
+	const primaryCloudList = `cluster_type = "PRIMARY"
+			cloud_list {
+				provider = yba_cloud_provider.aws.id
+				region_list {
+					code = "us-west-2"
+					az_list {
+						code               = "us-west-2a"
+						num_nodes          = 3
+						replication_factor = 3
+					}
+				}
+			}`
+	return acctest.YBAProviderBlock("AWS") + cloudProviderAWSConfig(name+"-provider") +
+		strings.Replace(
+			universeConfigWithProviderWithNodesAndExtra("aws", name, 3,
+				readReplicaBlock("aws", name)),
+			`cluster_type = "PRIMARY"`, primaryCloudList, 1)
 }
 
 func testAccCheckNumClusters(universe *client.UniverseResp, want int) resource.TestCheckFunc {
