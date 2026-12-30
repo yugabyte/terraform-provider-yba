@@ -3,7 +3,7 @@
 This Terraform provider manages YugabyteDB Anywhere (YBA) and the universes it runs:
 
 * YBA installation, the first customer, and users
-* Cloud providers: AWS, GCP, Azure, and on-premises
+* Cloud providers: AWS, GCP, Azure, OCI, and on-premises
 * YugabyteDB releases
 * Universes, their load balancer configuration, and custom hooks
 * Encryption in transit (certificates) and encryption at rest (key management service configurations)
@@ -46,3 +46,11 @@ terraform {
 ## Examples
 
 The [`examples`](examples) directory has a configuration for every resource and data source. The [guides](docs/guides) walk through complete workflows, such as creating a cloud provider and a universe, scheduling backups, and restoring them.
+
+## Agent skill
+
+The [`yba-terraform`](https://github.com/yugabyte/yugabytedb-skills/tree/main/skills/yba-terraform) skill gives an AI coding agent instructions and examples for writing Terraform configurations with this provider. The following command installs the skill:
+
+```sh
+npx skills add yugabyte/yugabytedb-skills -s yba-terraform
+```
