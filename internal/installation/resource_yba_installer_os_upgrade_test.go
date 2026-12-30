@@ -47,9 +47,7 @@ const osUpgradeNamePrefix = "acc-osupgrade-"
 // the VM is destroyed and recreated. The reinstall must rehydrate from the
 // surviving data disk: instance_id changes, the boot disk's GCP-reported
 // source image is the new one, provider UUID doesn't change. Both images
-// are AlmaLinux 9 — alma8's older Python fails YBA preflight. ~30 min (two
-// real YBA installs); missing TF_VAR_GCP_YBA_VERSION or repo-root license
-// skips the test rather than failing it.
+// are AlmaLinux 9 — alma8's older Python fails YBA preflight.
 //
 // The VM has no public address and runs OS Login, like the fixture's own YBA
 // VM: the test reaches SSH and the YBA API through IAP tunnels it opens itself,

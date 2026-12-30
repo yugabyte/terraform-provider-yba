@@ -18,5 +18,5 @@ package telemetry
 import "time"
 
 // telemetryUpgradeTimeout: a provider destroy may drive several universes through
-// rolling restarts back-to-back (~30+ min each on large universes), hence 2h.
+// rolling restarts back-to-back.
 const telemetryUpgradeTimeout = 2 * time.Hour

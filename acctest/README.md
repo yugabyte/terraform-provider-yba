@@ -23,7 +23,7 @@ make acctest           # 2. build the provider, fetch the env, run the suite
 That's it. Step 2 automatically writes `acctest/env` from the standing fixture's
 Terraform state the first time, then runs every `TestAcc*` (skipping the long
 tier, `TestAccLong*`). Re-run `make acctest` as often as you like. To run the
-long tier (multi-node universe deploys, about 40 min in total): `make acctest-long`.
+long tier (multi-node universe deploys): `make acctest-long`.
 
 The standing GCP, AWS and Azure YBA VMs have **no public address and no direct
 internet ingress**. Every connection (UI, API, SSH) goes through a tunnel that

@@ -37,15 +37,13 @@ default: fmtTf documents lint arclint
 arclint:
 	arc lint --lintall
 
-# Install golangci-lint to the user's Go bin dir pinned to GOLANGCI_LINT_VERSION.
-# A binary that reports another version is reinstalled.
+# Install golangci-lint at GOLANGCI_LINT_VERSION
 .PHONY: lint-go-install
 lint-go-install:
 	@test "$$($(GOLANGCI_LINT) version --short 2>/dev/null)" = "$(GOLANGCI_LINT_VERSION:v%=%)" || \
 		go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
-# Install gotestsum (used by the test/acctest targets for live, per-test output)
-# pinned to GOTESTSUM_VERSION, with the same version check.
+# Install gotestsum at GOTESTSUM_VERSION
 .PHONY: gotestsum-install
 gotestsum-install:
 	@test "$$($(GOTESTSUM) --version 2>/dev/null)" = "gotestsum version $(GOTESTSUM_VERSION)" || \
@@ -82,7 +80,7 @@ documents docs:
 	npx --yes markdownlint-cli2@$(MARKDOWNLINT_CLI2_VERSION) --fix "docs/**/*.md"
 
 # Lint the generated docs:
-#   - regen reproduces the staged or committed docs/ (no stale docs / hand-edits)
+#   - regen changes nothing in docs/ (no stale docs / hand-edits)
 #   - tfplugindocs validate (Terraform Registry doc rules)
 #   - markdownlint (markdown hygiene; config in .markdownlint.yaml)
 #   - misspell (common English typos in docs/, templates/, and examples/)
@@ -130,10 +128,8 @@ acctest: install gotestsum-install acctest/env
 	TF_ACC=1 ./acctest/with-yba-tunnel.sh \
 		$(GOTESTSUM) -- -timeout 20m ./... -run '^TestAcc' -skip '^TestAccLong'
 
-# Run the long acceptance tier (TestAccLong*). These deploy real multi-node
-# universes and take about 40 min in total, so they stay out of `make acctest`. Same
-# env handling as acctest. Each cloud's universe test targets its own standing YBA,
-# so all three (GCP/AWS/Azure) run.
+# Run the long acceptance tier (TestAccLong*): real multi-node universes, too slow
+# for `make acctest`. Each cloud's test targets its own standing YBA.
 .PHONY: acctest-long
 acctest-long: install gotestsum-install acctest/env
 	@set -a; . ./acctest/env; set +a; \
