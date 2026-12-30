@@ -27,7 +27,7 @@ Optionally, provide any helpful references that may help the reviewer(s).
 
 
 ```
-$ make testacc
+$ make acctest
 
 ...
 ```

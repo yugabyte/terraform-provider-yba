@@ -59,7 +59,7 @@ The build system is `GNUmakefile`. Key targets:
 | --- | --- |
 | `make install` | Build + install to `~/.terraform.d/plugins/...` and write a `dev_overrides` `.terraformrc`. |
 | `make test` | Unit tests via `gotestsum` (`./... -skip '^TestAcc'`) — no YBA, no creds, fast. |
-| `make acctest` | Acceptance tests (`TF_ACC=1`, live YBA + cloud creds, slow). Use `make acctest-long` for the ~15-min universe tests. |
+| `make acctest` | Acceptance tests (`TF_ACC=1`, live YBA + cloud creds, slow). Use `make acctest-long` for the universe tests; CI runs that tier on pushes to `main`. |
 | `make documents` (`make docs`) | Regenerate `docs/` from `templates/` + schema via `tfplugindocs`. **Run after every schema change** and commit the diff. |
 | `make fmt` | Format / auto-fix Go (`golines`, 100-col); alias of `lint-fix`. |
 | `make fmtTf` | `terraform fmt -recursive`. |
@@ -74,9 +74,19 @@ is trivial to catch locally first, so always run `make lint` (or at minimum
 `golangci-lint run ./...`) before committing. This applies to **every** Go file
 the change touches, including pre-existing lint issues in files you edit:
 `golines` (100-col) and `staticcheck` are the usual offenders. Auto-fix
-formatting with `golangci-lint fmt ./...` (or `make fmt`); for an unavoidable
-deprecated-API use, add a narrowly-scoped `//nolint:<linter> // <reason>` rather
-than leaving the build red.
+formatting only in the files the change touches, with `golangci-lint fmt
+<files>`; `golangci-lint fmt ./...` also rewrites files the change does not
+touch (see Change scope). For an unavoidable deprecated-API use, add a
+narrowly-scoped `//nolint:<linter> // <reason>` rather than leaving the build
+red.
+
+## Comments
+
+- **critical: the default for a comment is to delete it.** Keep one only when
+  a competent reader would do the wrong thing without it (an API quirk, a
+  race, the reason for a magic number), in one or two lines.
+- **critical: never write a measurement in a comment or doc**, such as how
+  long a test or a CI run takes. It goes stale, and nothing fails when it does.
 
 ## Resource Design (non-negotiable)
 

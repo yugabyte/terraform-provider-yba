@@ -37,29 +37,26 @@ default: fmtTf documents lint arclint
 arclint:
 	arc lint --lintall
 
-# Install golangci-lint to the user's Go bin dir pinned to GOLANGCI_LINT_VERSION
-$(GOLANGCI_LINT):
-	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
-
+# Install golangci-lint at GOLANGCI_LINT_VERSION
 .PHONY: lint-go-install
-lint-go-install: $(GOLANGCI_LINT)
+lint-go-install:
+	@test "$$($(GOLANGCI_LINT) version --short 2>/dev/null)" = "$(GOLANGCI_LINT_VERSION:v%=%)" || \
+		go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
-# Install gotestsum (used by the test/acctest targets for live, per-test output)
-# pinned to GOTESTSUM_VERSION.
-$(GOTESTSUM):
-	go install gotest.tools/gotestsum@$(GOTESTSUM_VERSION)
-
+# Install gotestsum at GOTESTSUM_VERSION
 .PHONY: gotestsum-install
-gotestsum-install: $(GOTESTSUM)
+gotestsum-install:
+	@test "$$($(GOTESTSUM) --version 2>/dev/null)" = "gotestsum version $(GOTESTSUM_VERSION)" || \
+		go install gotest.tools/gotestsum@$(GOTESTSUM_VERSION)
 
 # Run golangci-lint over the module
 .PHONY: lint-go
-lint-go: $(GOLANGCI_LINT)
+lint-go: lint-go-install
 	$(GOLANGCI_LINT) run ./...
 
 # Run golangci-lint with --fix
 .PHONY: lint-go-fix
-lint-go-fix: $(GOLANGCI_LINT)
+lint-go-fix: lint-go-install
 	$(GOLANGCI_LINT) run --fix ./...
 
 # Aggregate lint targets (add more language-specific lints here as needed)
@@ -83,7 +80,7 @@ documents docs:
 	npx --yes markdownlint-cli2@$(MARKDOWNLINT_CLI2_VERSION) --fix "docs/**/*.md"
 
 # Lint the generated docs:
-#   - regen reproduces the committed docs/ (no stale docs / hand-edits)
+#   - regen changes nothing in docs/ (no stale docs / hand-edits)
 #   - tfplugindocs validate (Terraform Registry doc rules)
 #   - markdownlint (markdown hygiene; config in .markdownlint.yaml)
 #   - misspell (common English typos in docs/, templates/, and examples/)
@@ -91,7 +88,7 @@ documents docs:
 .PHONY: lint-docs
 lint-docs: lint-docs-index
 	$(MAKE) documents
-	@test -z "$$(git status --porcelain -- docs/)" || { git status --porcelain -- docs/; echo "docs/ out of sync (incl. new/untracked) - run 'make docs' and commit"; exit 1; }
+	@git diff --quiet -- docs/ && test -z "$$(git ls-files --others --exclude-standard -- docs/)" || { git status --porcelain -- docs/; echo "docs/ has unstaged or untracked changes - run 'make docs', then stage or commit"; exit 1; }
 	go run github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs validate --provider-name yba
 	npx --yes markdownlint-cli2@$(MARKDOWNLINT_CLI2_VERSION) "docs/**/*.md"
 	go run github.com/client9/misspell/cmd/misspell -error docs templates examples
@@ -117,7 +114,7 @@ lint-docs-index:
 
 # Run unit tests (no YBA or cloud credentials required)
 .PHONY: test
-test: $(GOTESTSUM)
+test: gotestsum-install
 	$(GOTESTSUM) -- ./... -skip '^TestAcc' $(TESTARGS)
 
 # Run the short acceptance tier (all TestAcc* except TestAccLong*). Sources
@@ -126,17 +123,15 @@ test: $(GOTESTSUM)
 # The standing YBAs have no direct ingress; with-yba-tunnel.sh opens a tunnel to
 # each one in the env (same path in CI and locally) unless they are already up.
 .PHONY: acctest
-acctest: install $(GOTESTSUM) acctest/env
+acctest: install gotestsum-install acctest/env
 	@set -a; . ./acctest/env; set +a; \
 	TF_ACC=1 ./acctest/with-yba-tunnel.sh \
 		$(GOTESTSUM) -- -timeout 20m ./... -run '^TestAcc' -skip '^TestAccLong'
 
-# Run the long acceptance tier (TestAccLong*). These deploy real multi-node
-# universes and take ~15 min each, so they stay out of `make acctest`. Same env
-# handling as acctest. Each cloud's universe test targets its own standing YBA,
-# so all three (GCP/AWS/Azure) run.
+# Run the long acceptance tier (TestAccLong*): real multi-node universes, too slow
+# for `make acctest`. Each cloud's test targets its own standing YBA.
 .PHONY: acctest-long
-acctest-long: install $(GOTESTSUM) acctest/env
+acctest-long: install gotestsum-install acctest/env
 	@set -a; . ./acctest/env; set +a; \
 	TF_ACC=1 ./acctest/with-yba-tunnel.sh \
 		$(GOTESTSUM) -- -timeout 90m ./... -run '^TestAccLong'
