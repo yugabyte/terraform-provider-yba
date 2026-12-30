@@ -36,6 +36,7 @@ The YugabyteDB Anywhere Provider currently supports the following YugabyteDB Any
   - AWS Cloud Provider (yba_aws_provider)
   - Azure Cloud Provider (yba_azure_provider)
   - GCP Cloud Provider (yba_gcp_provider)
+  - OCI Cloud Provider (yba_oci_provider)
   - Customer (yba_customer_resource)
   - Custom Hooks (yba_hook)
   - Encryption at Rest Configuration - AWS KMS (yba_aws_ear_config)
@@ -57,6 +58,7 @@ The YugabyteDB Anywhere Provider currently supports the following YugabyteDB Any
   - Storage Configuration - Azure Blob (yba_azure_storage_config)
   - Storage Configuration - GCS (yba_gcs_storage_config)
   - Storage Configuration - NFS (yba_nfs_storage_config)
+  - Storage Configuration - OCI Object Storage (yba_oci_storage_config)
   - Telemetry Provider - AWS CloudWatch (yba_aws_cloudwatch_telemetry_provider)
   - Telemetry Provider - Datadog (yba_datadog_telemetry_provider)
   - Telemetry Provider - Dynatrace (yba_dynatrace_telemetry_provider)
@@ -68,6 +70,7 @@ The YugabyteDB Anywhere Provider currently supports the following YugabyteDB Any
   - Universe Load Balancer Configuration (yba_universe_load_balancer_config)
   - Universe Perf Advisor Registration (yba_universe_perf_advisor_registration)
   - Universe Telemetry Configuration (yba_universe_telemetry_config)
+  - User (yba_user)
 
 - Deprecated Resources (supported through the v1.x line; planned for removal in v2.0.0):
   - Backup Schedules - Deprecated (yba_backups)
@@ -75,8 +78,6 @@ The YugabyteDB Anywhere Provider currently supports the following YugabyteDB Any
   - Storage Configuration - Deprecated (yba_storage_config_resource)
 
 Configure the provider with appropriate credentials before you use it.
-
--> **Note:** The YugabyteDB Anywhere Terraform Provider is currently in Early Access and testing is in progress.
 
 ~> **Note:** The YugabyteDB Anywhere Terraform provider requires YugabyteDB Anywhere 2024.2.0.0 or later.
 
@@ -171,11 +172,21 @@ terraform plan
 
 -> **Note:** Installation of YugabyteDB Anywhere and customer creation do not require a Customer API Token. All subsequent operations, including reading the customer resource and creating cloud providers, universes, and so on, require a fresh `yba` provider to be defined with the [API token](https://api-docs.yugabyte.com/docs/yugabyte-platform/f10502c9c9623-yugabyte-db-anywhere-api-overview#api-tokens-and-uuids). Failing to do so would result in a ***403 Forbidden*** error while accessing the resources.
 
+## Agent skill
+
+The [`yba-terraform`](https://github.com/yugabyte/yugabytedb-skills/tree/main/skills/yba-terraform) skill gives an AI coding agent instructions and examples for writing Terraform configurations with this provider. It covers the installation of YugabyteDB Anywhere, cloud and on-premises providers, storage configurations, universes, backups, and restores. The following command installs the skill:
+
+```sh
+npx skills add yugabyte/yugabytedb-skills -s yba-terraform
+```
+
+A generated configuration can replace or delete existing resources, so review the output of `terraform plan` before you apply it.
+
 ## Managing drift from out-of-band changes
 
 Resources managed by this provider can also be modified directly through the YugabyteDB Anywhere UI or API. When that happens, the live state in YBA drifts from the configuration in your Terraform files. Terraform treats its own configuration as the source of truth, so a subsequent `terraform apply` will revert those out-of-band changes unless drift is reconciled first.
 
-Drift is unavoidable for operations that this provider does not expose, for example YSQL and YCQL password rotation, or encryption at rest configurations for a key management service other than AWS KMS, Azure Key Vault, CipherTrust Manager, Google Cloud KMS or HashiCorp Vault. Perform these operations through the YBA UI or API, and then update the corresponding `.tf` fields (or a `lifecycle.ignore_changes` block).
+Drift is unavoidable for operations that this provider does not expose, for example YSQL and YCQL password rotation, or encryption at rest configurations for a key management service other than AWS KMS, Azure Key Vault, CipherTrust Manager, Google Cloud KMS, HashiCorp Vault, or OCI Vault. Perform these operations through the YBA UI or API, and then update the corresponding `.tf` fields (or a `lifecycle.ignore_changes` block).
 
 ~> **Warning:** When you mix UI, API, or CLI changes with Terraform-managed resources, do **not** use `terraform apply -auto-approve`. The `-auto-approve` flag suppresses the confirmation prompt that would otherwise show the reverting changes, allowing accidental overwrites of out-of-band edits.
 
