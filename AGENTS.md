@@ -102,6 +102,9 @@ than leaving the build red.
   `make documents` silently falls back to tfplugindocs' default layout
   and the published doc ships with **no Import section**; `make lint`
   does not catch this because the defaulted doc still validates.
+- Every new resource and data source also gets a line in the list in
+  `templates/index.md`, which is written by hand: `make documents` only
+  copies it to `docs/index.md`. `make lint` fails when a line is missing.
 
 ## Lifecycle
 
@@ -276,6 +279,25 @@ state only the consequence and the workaround.
   in the branch.
 - Never force-push to `main`, never `--no-verify` without explicit operator
   approval.
+
+## Release
+
+**critical: check the public docs before you push a stable tag (`vX.Y.Z`
+with no suffix).** The Terraform Registry freezes the docs of each version,
+and a publisher cannot remove a version, so an error stays on that version's
+page and only a new release corrects it.
+
+- Read the `CHANGELOG.md` entry for the release beside `templates/index.md`
+  and `README.md`. Every resource, data source, cloud, key management service
+  and minimum version that the entry adds must also be in each list and
+  sentence there that names its kind. `make lint` compares only the resource
+  and data source lists with the pages in `docs/`.
+- Search `templates/` and `README.md` for claims about status (`Early Access`,
+  `known issues`, `undergoing`, `not supported`) and confirm that each one is
+  still true for this release.
+- Merge the corrections before you tag. When the operator asks for the tag
+  while a correction is open, name the correction, say that it cannot be made
+  after the tag, and tag only after a clear yes to that point.
 
 ## Secrets
 
